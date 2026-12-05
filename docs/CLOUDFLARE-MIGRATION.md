@@ -41,7 +41,7 @@ These run before every milestone commit:
 | M2 | Worker scaffold (wrangler, Hono, `/health`, `/geo`) | ✅ Done |
 | M3 | Forecast routes + edge cache | ✅ Done |
 | M4 | Remaining routes + middleware (wta, CORS, headers, rate limit) | ✅ Done |
-| M5 | Worker tests + CI job | ⏳ Pending |
+| M5 | Worker tests + CI job | ✅ Done |
 | M6 | Deploy to dev (needs custom domain and Cloudflare account) | ⏳ Pending |
 
 Out of scope: cutover and removal of the SAM files.
@@ -235,3 +235,49 @@ Also verified: hourly date filtering (48 hours for 2 days), the 400/404 validati
 | `wrangler deploy --dry-run --env dev` | ✅ 832 KiB (203 KiB gzip), both rate-limit bindings listed |
 
 **Follow-ups:** the Express WTA comment says "custom TTL (30 minutes)", but `cacheManager.set` uses the default `CACHE_TTL_HOURS` (this was already the case). The Worker uses 30 minutes as intended.
+
+---
+
+## M5: Worker tests + CI
+
+**Goal:** automated tests that run the Worker in the real Workers runtime (workerd, with the Cache API and rate-limit bindings), plus a CI job.
+
+**Changes**
+| File | Change |
+|---|---|
+| `vitest.config.mts` (new) | `@cloudflare/vitest-plugin` (`cloudflareTest`) reads `wrangler.toml`; a small Vite plugin loads `*.yml` as text, mirroring the wrangler Text rule |
+| `src/worker/app.spec.ts` (new) | 15 integration tests (below). Visual Crossing and WTA are mocked with `vi.spyOn(globalThis, 'fetch')`. Each test uses its own client IP and `CACHE_VERSION`, so rate limits and cache entries stay isolated |
+| `src/worker/test-env.d.ts` (new) | Types `env` from `cloudflare:test` as the Worker `Env` |
+| `package.json` | `cf:test` (`vitest run`); devDeps `vitest@^4.1`, `@cloudflare/vitest-plugin` |
+| `tsconfig.worker.json` | Adds the vitest-plugin types, so spec files are type-checked too |
+| `tsconfig.build.json` | Excludes `vitest.config.mts` (otherwise `yarn build` fails with TS6059) |
+| `.github/workflows/ci.yml` | New `worker` job: `cf:typecheck`, `cf:test`, `wrangler deploy --dry-run`. Existing `test`, `security`, and `deploy-dev` jobs are unchanged |
+
+**What the tests cover**
+- `/health`, `/geo`, `/geo/:regionId`
+- `/forecasts/real`: a cold build fetches each location once; the warm request makes **zero** upstream calls and returns an identical body
+- Partial failure: the response is not cached, and the next request re-fetches **only** the failed location
+- Upstream fully down: 200 with an empty body, nothing cached
+- `/location/:name/real`: `metadata.cached` false → true, `expiresAt` in the future; 404 for unknown locations
+- `/hourly/real`: hours returned; 400/404 validation
+- `POST /forecasts/clear`: clears the entry, and the next call refetches
+- `/api/wta/reports`: 400 without `region`; second call is a cache hit
+- CORS allowed/denied, security headers, and the forecast rate limit (21st request → 429)
+
+**Decisions**
+- **`@cloudflare/vitest-plugin`, not `@cloudflare/vitest-pool-workers`:** the latter is deprecated (its README points to the plugin). The plugin needs vitest 4 or 5; vitest is pinned to `^4.1`, which the plugin supports.
+- **Spec naming:** Worker tests are `*.spec.ts`, so Jest (`*.test.ts`) and Vitest never pick up each other's files, and `tsconfig.build.json` already excludes `*.spec.ts`.
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 21 suites, 186 tests (Jest; unchanged) |
+| `yarn build` | ✅ (after excluding `vitest.config.mts`); no worker/spec/vitest files in `dist/` |
+| `yarn sam:validate` | ✅ valid |
+| `yarn sam:build` | ✅ local build only, no deploy; package 42 MB (`hono` is now a runtime dependency) |
+| `yarn cf:typecheck` | ✅ including `app.spec.ts` |
+| `yarn cf:test` | ✅ 15 passed |
+| `wrangler deploy --dry-run --env dev` | ✅ 832 KiB (203 KiB gzip) |
+
+**Follow-ups:** none.

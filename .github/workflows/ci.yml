@@ -75,6 +75,39 @@ jobs:
           format: 'table'
         continue-on-error: true
 
+  worker:
+    # Cloudflare Worker (side by side with Lambda; see docs/CLOUDFLARE-MIGRATION.md).
+    # Typecheck, run tests inside workerd, and bundle without deploying.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: |
+          sudo rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg
+          corepack enable
+          corepack prepare yarn@4.12.0 --activate
+          yarn --version
+          yarn install --frozen-lockfile
+
+      - name: Typecheck Worker
+        run: yarn cf:typecheck
+
+      - name: Test Worker
+        run: yarn cf:test
+
+      - name: Bundle Worker (dry run)
+        run: npx wrangler deploy --dry-run --env dev --outdir .wrangler/dry-run
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+
   deploy-dev:
     # Deploy to dev on pull requests after tests pass
     if: github.event_name == 'pull_request'

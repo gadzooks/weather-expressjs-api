@@ -1,0 +1,261 @@
+// Worker integration tests: run inside workerd with the real Cache API and
+// rate-limit bindings from wrangler.toml. Upstream fetches are mocked.
+import {
+  createExecutionContext,
+  env,
+  waitOnExecutionContext
+} from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import app from './app';
+import { regionHash } from './regions';
+
+const TOTAL_LOCATIONS = Object.values(regionHash).reduce(
+  (n, r) => n + r.locations.length,
+  0
+);
+const today = () => new Date().toISOString().split('T')[0];
+
+let ip = 0;
+// Each test gets its own client IP so rate limits don't leak between tests,
+// and its own cache version so cache entries don't either.
+async function request(
+  path: string,
+  init: RequestInit = {},
+  envOverrides: Record<string, unknown> = {}
+) {
+  const headers = new Headers(init.headers);
+  if (!headers.has('CF-Connecting-IP')) {
+    headers.set('CF-Connecting-IP', `10.0.0.${ip}`);
+  }
+  const ctx = createExecutionContext();
+  const res = await app.request(
+    `https://weather.test${path}`,
+    { ...init, headers },
+    { ...env, CACHE_VERSION: `test-${ip}`, ...envOverrides },
+    ctx
+  );
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+function forecastJson(latitude: number) {
+  return {
+    latitude,
+    days: [
+      {
+        datetime: today(),
+        hours: [{ datetime: '00:00:00' }, { datetime: '01:00:00' }]
+      }
+    ],
+    alerts: []
+  };
+}
+
+// Mocks Visual Crossing; `fail` decides per URL whether to return HTTP 500
+function mockVisualCrossing(fail: (url: string) => boolean = () => false) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (fail(url)) return new Response('boom', { status: 500 });
+    const lat = Number(url.split('/timeline/')[1].split(',')[0]);
+    return Response.json(forecastJson(lat));
+  });
+}
+
+beforeEach(() => {
+  ip++;
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('basic routes', () => {
+  it('GET /health', async () => {
+    const res = await request('/health');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      status: 'UP',
+      runtime: 'cloudflare-workers'
+    });
+  });
+
+  it('GET /geo and /geo/:regionId', async () => {
+    const all = (await (await request('/geo')).json()) as object;
+    expect(Object.keys(all)).toEqual(Object.keys(regionHash));
+
+    const one = await (await request('/geo/cities')).json();
+    expect(Object.keys(one as object)).toEqual(['cities']);
+  });
+});
+
+describe('GET /forecasts/real', () => {
+  it('builds every location once, then serves from the edge cache', async () => {
+    const fetchSpy = mockVisualCrossing();
+
+    const first = await request('/forecasts/real');
+    expect(first.status).toBe(200);
+    const body = (await first.json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(body.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+    expect(first.headers.get('Cache-Control')).toContain('max-age=3600');
+
+    const second = await request('/forecasts/real');
+    expect(await second.json()).toEqual(body);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS); // no new calls
+  });
+
+  it('does not cache a partial response; retries only failed locations', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const seattle = regionHash.cities.locations[0];
+    let failSeattle = true;
+    const fetchSpy = mockVisualCrossing(
+      (url) => failSeattle && url.includes(`/${seattle.latitude},`)
+    );
+
+    const first = (await (await request('/forecasts/real')).json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(first.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS - 1);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+
+    failSeattle = false;
+    const second = (await (await request('/forecasts/real')).json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(second.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    // Only Seattle was fetched again; the rest came from the per-location cache
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS + 1);
+  });
+
+  it('returns an empty response and caches nothing when upstream is down', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchSpy = mockVisualCrossing(() => true);
+
+    for (let i = 1; i <= 2; i++) {
+      const res = await request('/forecasts/real');
+      const body = (await res.json()) as {
+        data: { locations: { allIds: string[] } };
+      };
+      expect(res.status).toBe(200);
+      expect(body.data.locations.allIds).toEqual([]);
+      // Nothing cached: every request retries every location
+      expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS * i);
+    }
+  });
+});
+
+describe('GET /forecasts/location/:name/real', () => {
+  it('reports cached=false then cached=true', async () => {
+    const fetchSpy = mockVisualCrossing();
+    const first = (await (
+      await request('/forecasts/location/seattle/real')
+    ).json()) as { data: { metadata: { cached: boolean } } };
+    const second = (await (
+      await request('/forecasts/location/seattle/real')
+    ).json()) as { data: { metadata: { cached: boolean; expiresAt: number } } };
+
+    expect(first.data.metadata.cached).toBe(false);
+    expect(second.data.metadata.cached).toBe(true);
+    expect(second.data.metadata.expiresAt).toBeGreaterThan(Date.now());
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('404s for unknown locations', async () => {
+    const res = await request('/forecasts/location/nowhere/real');
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /forecasts/hourly/real', () => {
+  it('returns hours for the requested location', async () => {
+    mockVisualCrossing();
+    const res = await request(
+      `/forecasts/hourly/real?location=seattle&startDate=${today()}`
+    );
+    const body = (await res.json()) as {
+      data: { totalHours: number; location: { name: string } };
+    };
+    expect(res.status).toBe(200);
+    expect(body.data.location.name).toBe('seattle');
+    expect(body.data.totalHours).toBe(2);
+  });
+
+  it('validates parameters', async () => {
+    expect((await request('/forecasts/hourly/real')).status).toBe(400);
+    expect(
+      (await request('/forecasts/hourly/real?location=nowhere')).status
+    ).toBe(404);
+    expect(
+      (await request('/forecasts/hourly/real?location=seattle&startDate=x'))
+        .status
+    ).toBe(400);
+  });
+});
+
+describe('POST /forecasts/clear', () => {
+  it('clears cached entries in the local data center', async () => {
+    const fetchSpy = mockVisualCrossing();
+    await request('/forecasts/location/seattle/real');
+
+    const res = await request('/forecasts/clear', { method: 'POST' });
+    const body = (await res.json()) as { stats: { keysCleared: number } };
+    expect(body.stats.keysCleared).toBe(1);
+
+    await request('/forecasts/location/seattle/real');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('GET /api/wta/reports', () => {
+  it('requires region', async () => {
+    expect((await request('/api/wta/reports')).status).toBe(400);
+  });
+
+  it('caches trip reports', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('<html></html>'));
+    for (let i = 0; i < 2; i++) {
+      const res = await request('/api/wta/reports?region=abc');
+      expect(res.status).toBe(200);
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('middleware', () => {
+  it('sets CORS headers only for allowed origins', async () => {
+    const allowed = await request('/health', {
+      headers: { Origin: 'http://localhost:5173' }
+    });
+    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe(
+      'http://localhost:5173'
+    );
+
+    const denied = await request('/health', {
+      headers: { Origin: 'https://evil.example' }
+    });
+    expect(denied.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+
+  it('sets security headers', async () => {
+    const res = await request('/health');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('Strict-Transport-Security')).toBeTruthy();
+  });
+
+  it('rate limits /forecasts per IP', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      statuses.push((await request('/forecasts/hourly/real')).status);
+    }
+    expect(statuses.slice(0, 20).every((s) => s === 400)).toBe(true);
+    expect(statuses[20]).toBe(429);
+  });
+});
