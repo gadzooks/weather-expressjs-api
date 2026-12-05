@@ -15,7 +15,7 @@ unchanged until the cutover is decided separately.
 | Framework | [Hono](https://hono.dev) | Built for Workers, small, and the routes are thin |
 | Caching | Cloudflare edge cache (Cache API, `caches.default`) | Free and unmetered. A per-data-center cache is fine for a mostly PNW audience |
 | Shared code | Runtime-agnostic core (config parsing, forecast normalization, lookups) | Lambda and the Worker use the same business logic |
-| Mock data | Local dev only, not bundled | `tests/mock_service_data` is 8.1 MB, above the Worker bundle limits |
+| Mock data | Not served by the Worker (use `yarn start` for mock endpoints) | `tests/mock_service_data` is 8.1 MB, above the Worker bundle limits |
 | Plan | Workers Paid ($5/mo) recommended | The free plan allows 50 subrequests per invocation; a cold forecast makes 32 (one per location) |
 
 ### Edge cache caveats
@@ -40,7 +40,7 @@ These run before every milestone commit:
 | M1 | Shared core refactor (runtime-agnostic) | ✅ Done |
 | M2 | Worker scaffold (wrangler, Hono, `/health`, `/geo`) | ✅ Done |
 | M3 | Forecast routes + edge cache | ✅ Done |
-| M4 | Remaining routes + middleware (geo, wta, CORS, headers, rate limit) | ⏳ Pending |
+| M4 | Remaining routes + middleware (wta, CORS, headers, rate limit) | ✅ Done |
 | M5 | Worker tests + CI job | ⏳ Pending |
 | M6 | Deploy to dev (needs custom domain and Cloudflare account) | ⏳ Pending |
 
@@ -194,3 +194,44 @@ Also verified: hourly date filtering (48 hours for 2 days), the 400/404 validati
 **Follow-ups (existing Lambda issues found while testing; not changed, because Lambda must stay as it is)**
 1. **`isForecastCurrent` compares against the UTC date.** Visual Crossing's first date is the location's local (Pacific) date, so from about 4–5 pm Pacific until midnight every cached whole response counts as stale and is rebuilt. Both runtimes are affected (cheap rebuilds from the per-location cache, but the S3/edge whole-response layer is bypassed). Fix: compare against the forecast's own timezone (`tzoffset`) or allow "yesterday UTC".
 2. **Lambda's 1 s Visual Crossing timeout** can drop locations on a cold build, and the S3 layer then **caches the partial response** for the full TTL. Fix: raise the timeout and pass a `shouldCache` guard as the Worker does.
+
+---
+
+## M4: Remaining routes + middleware
+
+**Goal:** match the rest of the Express surface the frontend uses: WTA trip reports, CORS, security headers, and rate limiting.
+
+**Changes**
+| File | Change |
+|---|---|
+| `src/api/wta/wtaClient.ts` (new) | URL building, cheerio parsing, and `fetchTripReports()` moved out of `wta_service.ts` (runtime-agnostic); `getWtaCacheKey()` exported |
+| `src/api/wta/wta_service.ts` | Now just the NodeCache wrapper around `fetchTripReports` (same behavior) |
+| `src/worker/routes/wta.ts` (new) | `GET /api/wta/reports` (edge cache, 30 min); `GET /api/wta/clear` explains that keys can't be enumerated |
+| `src/config/originList.ts` (new) | `parseOriginList()`, used by `corsConfig.ts` and the Worker |
+| `src/worker/middleware.ts` (new) | `corsMiddleware` (same allowed origins, methods, headers, and maxAge as Express), `rateLimit(binding)` keyed on `CF-Connecting-IP` |
+| `src/worker/app.ts` | `cors`, `secureHeaders()` (in place of helmet), global rate limit, stricter `/forecasts/*` rate limit, mounts `/api/wta` |
+| `wrangler.toml` | `[[ratelimits]]` per env: global 100/min, forecasts 20/min, with unique `namespace_id`s |
+
+**Decisions**
+- **Rate limits are approximations:** Workers rate limits only allow 10 s or 60 s windows. Express allows 1000 per 15 min (about 67/min) globally and 100/hour for forecasts. The Worker uses 100/min and 20/min. The forecast limit is looser per hour but blocks bursts sooner. Since forecasts are cached, normal clients are far below either limit.
+- **CORS rejection:** a disallowed origin gets no `Access-Control-Allow-Origin` header and the browser blocks it. Express instead throws, which ends in a 500. The security result is the same.
+- **Not ported:** compression (Cloudflare compresses at the edge), `body-parser` (no request bodies are read), `express-actuator` (`/info`, `/metrics`, `/dependencies`; the Worker has `/health`), Swagger UI (non-prod only in Express), and the mock routes (data not bundled).
+- **Bundle size:** cheerio adds about 640 KiB. The total is 832 KiB (203 KiB gzip), within the 3 MB free / 10 MB paid limits.
+
+**Smoke tests (`wrangler dev`)**
+- CORS: an allowed origin gets ACAO, credentials, and expose headers; a disallowed origin gets no ACAO; preflight returns 204.
+- `secureHeaders`: HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` present.
+- WTA: 50 reports returned; second call is an edge-cache hit; a missing `region` returns 400.
+- Rate limit: 25 rapid `/forecasts/*` requests gave 20 normal responses, then 5 × 429.
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 21 suites, 186 tests |
+| `yarn build` | ✅ no worker files in `dist/` |
+| `yarn sam:validate` | ✅ valid |
+| `yarn cf:typecheck` | ✅ |
+| `wrangler deploy --dry-run --env dev` | ✅ 832 KiB (203 KiB gzip), both rate-limit bindings listed |
+
+**Follow-ups:** the Express WTA comment says "custom TTL (30 minutes)", but `cacheManager.set` uses the default `CACHE_TTL_HOURS` (this was already the case). The Worker uses 30 minutes as intended.

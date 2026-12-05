@@ -6,4 +6,6 @@ export interface Env {
   /** Part of every edge-cache key; bump to invalidate globally */
   CACHE_VERSION?: string;
   VC_API_KEY?: string; // secret
+  GLOBAL_RATE_LIMITER?: RateLimit;
+  FORECAST_RATE_LIMITER?: RateLimit;
 }

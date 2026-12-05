@@ -1,6 +1,7 @@
 // corsConfig.ts
 
 import { CorsOptions } from 'cors';
+import { parseOriginList } from './originList';
 
 /**
  * Parse comma-separated ALLOWED_ORIGINS environment variable into array
@@ -14,10 +15,7 @@ export function parseAllowedOrigins(): string[] {
     return [];
   }
 
-  return allowedOriginsEnv
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0);
+  return parseOriginList(allowedOriginsEnv);
 }
 
 /**
