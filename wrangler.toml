@@ -1,0 +1,42 @@
+# Cloudflare Workers config for the weather API.
+# Runs side by side with the AWS Lambda (SAM) deployment; see docs/CLOUDFLARE-MIGRATION.md.
+# Secrets (not in this file): `wrangler secret put VC_API_KEY --env <env>`
+
+name = "weather-cf"
+main = "src/worker/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Bundle YAML config as text modules (imported as strings by the Worker)
+[[rules]]
+type = "Text"
+globs = ["**/*.yml"]
+fallthrough = true
+
+[vars]
+ENVIRONMENT = "local"
+CACHE_TTL_HOURS = "3"
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:5173"
+
+[env.dev]
+name = "weather-cf-dev"
+[env.dev.vars]
+ENVIRONMENT = "dev"
+CACHE_TTL_HOURS = "24"
+ALLOWED_ORIGINS = "https://beta-weather-react.onrender.com,https://dev-weather-react.onrender.com,http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173,http://localhost:5174"
+
+[env.qa]
+name = "weather-cf-qa"
+[env.qa.vars]
+ENVIRONMENT = "qa"
+CACHE_TTL_HOURS = "12"
+ALLOWED_ORIGINS = "https://qa-weather-react.onrender.com"
+
+[env.prod]
+name = "weather-cf-prod"
+[env.prod.vars]
+ENVIRONMENT = "prod"
+CACHE_TTL_HOURS = "3"
+ALLOWED_ORIGINS = "https://weather.weekendwanderings.com"
+
+# Custom-domain routes are added in M6 (required for the edge cache).

@@ -16,7 +16,7 @@ unchanged until the cutover is decided separately.
 | Caching | Cloudflare edge cache (Cache API, `caches.default`) | Free and unmetered. A per-data-center cache is fine for a mostly PNW audience |
 | Shared code | Runtime-agnostic core (config parsing, forecast normalization, lookups) | Lambda and the Worker use the same business logic |
 | Mock data | Local dev only, not bundled | `tests/mock_service_data` is 8.1 MB, above the Worker bundle limits |
-| Plan | Workers Paid ($5/mo) recommended | The free plan allows 50 subrequests per invocation; a cold forecast makes 36 |
+| Plan | Workers Paid ($5/mo) recommended | The free plan allows 50 subrequests per invocation; a cold forecast makes 32 (one per location) |
 
 ### Edge cache caveats
 - The Cache API does **nothing on `*.workers.dev`**. The Worker needs a custom domain whose DNS is on Cloudflare.
@@ -38,7 +38,7 @@ These run before every milestone commit:
 |---|---|---|
 | M0 | Kickoff: branch and this doc | ✅ Done |
 | M1 | Shared core refactor (runtime-agnostic) | ✅ Done |
-| M2 | Worker scaffold (wrangler, Hono, `/health`, `/regions`) | ⏳ Pending |
+| M2 | Worker scaffold (wrangler, Hono, `/health`, `/geo`) | ✅ Done |
 | M3 | Forecast routes + edge cache | ⏳ Pending |
 | M4 | Remaining routes + middleware (geo, wta, CORS, headers, rate limit) | ⏳ Pending |
 | M5 | Worker tests + CI job | ⏳ Pending |
@@ -105,3 +105,42 @@ dependencies. Lambda behavior stays the same.
 | simplify pass | ✅ net −377 lines in existing files; no dead imports |
 
 **Follow-ups:** none. Pre-existing: `npx tsc -p tsconfig.json` fails on `scripts/generate-mock-hourly-data.ts` (outside `rootDir`). This was already the case on `master`, and the build uses `tsconfig.build.json`, which passes.
+
+---
+
+## M2: Worker scaffold
+
+**Goal:** a deployable (dry-run) Worker that reuses the shared core, with no effect on the Lambda build.
+
+**Changes**
+| File | Change |
+|---|---|
+| `wrangler.toml` (new) | Worker `weather-cf` with `dev`/`qa`/`prod` envs (`weather-cf-<env>`), `nodejs_compat`, `*.yml` Text rule, per-env `ENVIRONMENT`/`CACHE_TTL_HOURS`/`ALLOWED_ORIGINS` (same values as the SAM deploy scripts) |
+| `src/worker/index.ts` (new) | Worker entry point (exports the Hono app) |
+| `src/worker/app.ts` (new) | Hono app: `GET /`, `GET /health`, mounts `/geo` |
+| `src/worker/routes/geo.ts` (new) | `GET /geo`, `GET /geo/:regionId`; same response shape as `src/routes/geo.ts` |
+| `src/worker/regions.ts` (new) | Imports `regions.yml`/`locations.yml` as text, calls the shared `parseRegions` |
+| `src/worker/env.ts`, `src/worker/modules.d.ts` (new) | `Env` bindings type; `*.yml` module declaration |
+| `tsconfig.worker.json` (new) | Typecheck-only config (ES2022, bundler resolution, `@cloudflare/workers-types`) |
+| `tsconfig.build.json` | Excludes `src/worker/**` so the Lambda `dist/` stays the same |
+| `package.json` | Deps: `hono`; devDeps: `wrangler`, `@cloudflare/workers-types`. Scripts: `cf:dev`, `cf:typecheck`, `cf:deploy:dev/qa/prod` |
+| `.gitignore` | `.wrangler/`, `.dev.vars` |
+
+**Decisions**
+- **`/geo` instead of `/regions`:** the Express `regions` router is not mounted in `src/index.ts`, and region data is served from `/geo`. The Worker mirrors what is actually live.
+- `app.ts` is separate from `index.ts` so M5 tests can import the app directly.
+- The location count is **32**, not 36 as estimated in the plan (the earlier grep counted commented-out entries). That leaves more headroom under the free-plan limit of 50 subrequests.
+- `VC_API_KEY` is a secret (`wrangler secret put`). For local dev, use `.dev.vars`, which is git-ignored.
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 19 suites, 175 tests |
+| `yarn build` | ✅ no worker files in `dist/` |
+| `yarn sam:validate` | ✅ valid |
+| `yarn cf:typecheck` | ✅ |
+| `wrangler deploy --dry-run --env dev` | ✅ 172.8 KiB (38.6 KiB gzip) |
+| Smoke: `wrangler dev` | ✅ `/health` → `UP`; `/geo` → 9 regions / 32 locations; `/geo/cities` matches Express shape |
+
+**Follow-ups:** none.

@@ -1,0 +1,17 @@
+{
+  // Typecheck-only config for the Cloudflare Worker (wrangler bundles with esbuild).
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["@cloudflare/workers-types"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true
+  },
+  "include": ["src/worker/**/*.ts"],
+  "exclude": ["src/worker/**/*.test.ts"]
+}
