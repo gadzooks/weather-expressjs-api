@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **[CI/CD Pipeline](docs/CI-CD.md)** - Automated testing and deployment workflows via GitHub Actions
 - **[Dependabot](docs/DEPENDABOT.md)** - Automated dependency updates with auto-merge
 - **[README.md](README.md)** - Quick start guide and common commands
+- **[Cloudflare Migration](docs/CLOUDFLARE-MIGRATION.md)** - In-progress port to Cloudflare Workers (milestones, decisions, check results)
 
 ## Project Overview
 
