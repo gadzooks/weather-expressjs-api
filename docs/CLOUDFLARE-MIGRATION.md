@@ -37,7 +37,7 @@ These run before every milestone commit:
 | # | Milestone | Status |
 |---|---|---|
 | M0 | Kickoff: branch and this doc | ✅ Done |
-| M1 | Shared core refactor (runtime-agnostic) | ⏳ Pending |
+| M1 | Shared core refactor (runtime-agnostic) | ✅ Done |
 | M2 | Worker scaffold (wrangler, Hono, `/health`, `/regions`) | ⏳ Pending |
 | M3 | Forecast routes + edge cache | ⏳ Pending |
 | M4 | Remaining routes + middleware (geo, wta, CORS, headers, rate limit) | ⏳ Pending |
@@ -66,3 +66,42 @@ Out of scope: cutover and removal of the SAM files.
 | `yarn sam:validate` | ✅ valid SAM template |
 
 **Follow-ups:** none.
+
+---
+
+## M1: Shared core refactor
+
+**Goal:** move the business logic that the Worker needs into modules with no Node, AWS, or in-memory-cache
+dependencies. Lambda behavior stays the same.
+
+**Changes**
+| File | Change |
+|---|---|
+| `src/utils/forecast/regionParser.ts` (new) | `parseRegions(regionsYml, locationsYml)`: pure YAML → `RegionHash` |
+| `src/utils/forecast/configParser.ts` | `loadRegions()` is now a thin `fs` wrapper around `parseRegions` (and re-exports it) |
+| `src/api/weather/forecastAssembler.ts` (new) | Pure normalization: `buildForecastForAllRegions(regionHash, fetcher)`, `initializeForecastResponse`, `parseResponse`, `buildHourlyResponse`, `isForecastCurrent` (moved from `routes/forecasts.ts`) |
+| `src/api/weather/weather_service.ts` | `getForecastForAllRegions` wraps the fetcher with the NodeCache per-location cache and delegates to the assembler. Re-exports the moved functions for existing callers |
+| `src/api/weather/visualCrossingClient.ts` (new) | `createVisualCrossingClient({ apiKey, timeoutMs, fetchInit })`: no `process.env`; `fetchInit` lets the Worker pass `cf.cacheTtl` |
+| `src/api/weather/visual_crossing.ts` | `VisualCrossingApi` = client factory configured from `process.env` (same URL, timeout, and logging) |
+| `src/utils/forecast/locationLookup.ts` (new) | `findLocationByName`, `findRegionForLocation`, `getAllLocationNames`, `isValidISODate` (moved out of `routes/forecasts.ts`) |
+| `src/services/cache/responseCache.ts` (new) | `ResponseCache` interface + `getOrBuildForecastResponse()` (cache → staleness check → build → store) |
+| `src/services/s3CacheService.ts` | Adds `s3ResponseCache` adapter implementing `ResponseCache` |
+| `src/routes/forecasts.ts` | Uses the shared helpers; the duplicated region-lookup loops and S3 get/stale/set blocks are removed |
+| `eslint.config.mjs` | Extends the existing `no-secrets` override for `visual_crossing.ts` to `visualCrossingClient.ts` (same Visual Crossing URL strings moved there) |
+| Tests (new) | `regionParser`, `locationLookup`, `forecastAssembler`, `visualCrossingClient`, `responseCache` |
+
+**Decisions**
+- The Worker will import only the new pure modules. Modules that pull in `fs`, `node-cache`, or `@aws-sdk` stay on the Lambda path.
+- Locations are still fetched one at a time in `buildForecastForAllRegions`, so Lambda behavior is unchanged. Parallel fetching can be considered for the Worker later.
+- `regionParser.test.ts` asserts that `parseRegions(files) === loadRegions()` for the real config, which guards the refactor.
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean (after extending the `no-secrets` override) |
+| `yarn test` | ✅ 19 suites, 175 tests passed (was 14 / 155) |
+| `yarn build` | ✅ new modules emitted to `dist/` |
+| `yarn sam:validate` | ✅ valid |
+| simplify pass | ✅ net −377 lines in existing files; no dead imports |
+
+**Follow-ups:** none. Pre-existing: `npx tsc -p tsconfig.json` fails on `scripts/generate-mock-hourly-data.ts` (outside `rootDir`). This was already the case on `master`, and the build uses `tsconfig.build.json`, which passes.

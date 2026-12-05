@@ -1,0 +1,238 @@
+// forecastAssembler.ts
+// Runtime-agnostic forecast normalization (no caching, no Node APIs).
+// Shared by the Express/Lambda app and the Cloudflare Worker.
+
+import Forecast from '../../interfaces/forecast/Forecast';
+import {
+  ForecastResponse,
+  LocationsById,
+  RegionsById,
+  ForecastsById,
+  AlertsById
+} from '../../interfaces/forecast/ForecastResponse';
+import { Region, RegionHash } from '../../interfaces/geo/Region';
+import { Location } from '../../interfaces/geo/Location';
+import Alert from '../../interfaces/forecast/Alert';
+import { HourlyForecastResponse } from '../../interfaces/forecast/HourlyForecastResponse';
+import DailyForecastWithHours from '../../interfaces/forecast/DailyForecastWithHours';
+
+export type ForecastFetcher = (location: Location) => Promise<Forecast | null>;
+
+/**
+ * Builds the normalized ForecastResponse for every location in every region.
+ * Locations are fetched one at a time; a failed location is logged and skipped.
+ */
+export async function buildForecastForAllRegions(
+  regionHash: RegionHash,
+  getForecast: ForecastFetcher
+): Promise<ForecastResponse> {
+  const fcstResponse = initializeForecastResponse();
+
+  for (const regionKey in regionHash) {
+    // eslint-disable-next-line security/detect-object-injection
+    const region = regionHash[regionKey];
+    for (const location of region.locations) {
+      try {
+        const response = await getForecast(location);
+        parseResponse(response, fcstResponse, region, location);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
+  return fcstResponse;
+}
+
+/**
+ * Check if cached forecast data starts from today's date (UTC).
+ * Visual Crossing returns forecasts starting from today, so cached data
+ * with yesterday's dates should be treated as stale.
+ */
+export function isForecastCurrent(forecast: ForecastResponse): boolean {
+  if (!forecast.dates || forecast.dates.length === 0) {
+    return false;
+  }
+
+  const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+  const firstDate = forecast.dates[0];
+
+  if (firstDate !== today) {
+    console.log(
+      `Cached forecast is stale: first date is ${firstDate}, expected ${today}`
+    );
+    return false;
+  }
+
+  return true;
+}
+
+export function initializeForecastResponse() {
+  const locationsById: LocationsById = {
+    byId: {},
+    allIds: []
+  };
+
+  const regionsById: RegionsById = {
+    byId: {},
+    allIds: []
+  };
+
+  const forecastsById: ForecastsById = {
+    byId: {}
+  };
+
+  const alertsById: AlertsById = {};
+  const allAlertIds: string[] = [];
+
+  const fcstResponse: ForecastResponse = {
+    dates: [],
+    locations: locationsById,
+    regions: regionsById,
+    forecasts: forecastsById,
+    alertsById: alertsById,
+    allAlertIds: allAlertIds
+  };
+
+  return fcstResponse;
+}
+
+export function parseResponse(
+  response: Forecast | null,
+  fcstResponse: ForecastResponse,
+  region: Region,
+  location: Location
+) {
+  if (response !== null) {
+    insertIntoRegionsById(fcstResponse, region.name, region);
+    insertIntoLocationsById(fcstResponse, location.name, location);
+    insertIntoForecastsById(fcstResponse, location, response);
+    insertIntoDays(fcstResponse, response);
+    insertIntoAlerts(fcstResponse, location, response);
+  }
+}
+
+function insertIntoRegionsById(
+  fcstResponse: ForecastResponse,
+  regionKey: string,
+  region: Region
+) {
+  // eslint-disable-next-line security/detect-object-injection
+  let regionObject: Region = fcstResponse.regions.byId[regionKey];
+  if (!regionObject) {
+    regionObject = { ...region };
+  }
+  // eslint-disable-next-line security/detect-object-injection
+  fcstResponse.regions.byId[regionKey] = regionObject;
+
+  const allIds: string[] = fcstResponse.regions.allIds;
+  if (!allIds.includes(regionKey)) {
+    allIds.push(regionKey);
+  }
+}
+
+function insertIntoLocationsById(
+  fcstResponse: ForecastResponse,
+  locationKey: string,
+  location: Location
+) {
+  // eslint-disable-next-line security/detect-object-injection
+  let locationObject: Location = fcstResponse.locations.byId[locationKey];
+  if (!locationObject) {
+    locationObject = { ...location };
+  }
+  // eslint-disable-next-line security/detect-object-injection
+  fcstResponse.locations.byId[locationKey] = locationObject;
+
+  const allIds: string[] = fcstResponse.locations.allIds;
+  if (!allIds.includes(locationKey)) {
+    allIds.push(locationKey);
+  }
+}
+
+function insertIntoForecastsById(
+  fcstResponse: ForecastResponse,
+  location: Location,
+  response: Forecast
+) {
+  fcstResponse.forecasts.byId[location.name] = response.days;
+}
+
+function insertIntoDays(fcstResponse: ForecastResponse, response: Forecast) {
+  if (fcstResponse.dates.length === 0) {
+    fcstResponse.dates = response.days.map((dailyForecast) => {
+      return dailyForecast.datetime;
+    });
+  }
+}
+
+function insertIntoAlerts(
+  fcstResponse: ForecastResponse,
+  location: Location,
+  response: Forecast
+) {
+  const alerts: Alert[] = response.alerts;
+
+  if (alerts && alerts.length > 0) {
+    const alertsById: AlertsById = fcstResponse.alertsById || {};
+    fcstResponse.alertsById = alertsById;
+
+    const uniqueIds = new Set<string>();
+
+    alerts.map((weatherAlert) => {
+      alertsById[weatherAlert.id] = weatherAlert;
+      uniqueIds.add(weatherAlert.id);
+    });
+
+    location.alertIds = Array.from(uniqueIds);
+
+    fcstResponse.allAlertIds.forEach((id) => uniqueIds.add(id));
+    fcstResponse.allAlertIds = Array.from(uniqueIds);
+  }
+}
+
+export function buildHourlyResponse(
+  forecast: Forecast,
+  location: Location,
+  options?: { startDate?: string; endDate?: string }
+): HourlyForecastResponse {
+  let filteredDays = forecast.days as DailyForecastWithHours[];
+  let requestedDates: string[] | undefined;
+
+  // Apply date filtering if provided
+  if (options?.startDate || options?.endDate) {
+    filteredDays = filterByDateRange(
+      filteredDays,
+      options.startDate,
+      options.endDate
+    );
+    requestedDates = filteredDays.map((d) => d.datetime);
+  }
+
+  // Count total hours
+  const totalHours = filteredDays.reduce(
+    (sum, day) => sum + (day.hours?.length || 0),
+    0
+  );
+
+  return {
+    location,
+    days: filteredDays,
+    alerts: forecast.alerts || [],
+    totalHours,
+    requestedDates
+  };
+}
+
+function filterByDateRange(
+  days: DailyForecastWithHours[],
+  startDate?: string,
+  endDate?: string
+): DailyForecastWithHours[] {
+  return days.filter((day) => {
+    const date = day.datetime;
+    if (startDate && date < startDate) return false;
+    if (endDate && date > endDate) return false;
+    return true;
+  });
+}
