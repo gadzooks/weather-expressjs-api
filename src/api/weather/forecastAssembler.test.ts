@@ -56,6 +56,48 @@ describe('buildForecastForAllRegions', () => {
   });
 });
 
+describe('buildForecastForAllRegions concurrency', () => {
+  const many: RegionHash = {
+    r: {
+      name: 'r',
+      description: 'R',
+      locations: ['a', 'b', 'c', 'd', 'e'].map((n) => loc(n, 'r'))
+    }
+  };
+
+  it('caps in-flight fetches and keeps config order', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    // Later locations resolve first, to prove output order is config order
+    const delays: Record<string, number> = { a: 25, b: 20, c: 15, d: 10, e: 5 };
+    const fetcher = async (l: Location) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, delays[l.name]));
+      inFlight--;
+      return forecastFor('2026-12-04');
+    };
+
+    const result = await buildForecastForAllRegions(many, fetcher, 2);
+
+    expect(maxInFlight).toBe(2);
+    expect(result.locations.allIds).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('is sequential by default', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    await buildForecastForAllRegions(many, async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      inFlight--;
+      return null;
+    });
+    expect(maxInFlight).toBe(1);
+  });
+});
+
 describe('isForecastCurrent', () => {
   it('is true when the first date is today (UTC)', () => {
     const fr = initializeForecastResponse();

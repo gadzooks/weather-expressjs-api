@@ -14,12 +14,16 @@ export interface ResponseCache {
 /**
  * Returns the cached ForecastResponse for `key` if present and current
  * (starts from today); otherwise builds a fresh one and stores it.
+ *
+ * @param shouldCache optional guard, e.g. to skip caching a partial response
+ *   when some locations failed (default: always cache)
  */
 export async function getOrBuildForecastResponse(
   cache: ResponseCache,
   key: string,
   ttlHours: number,
-  build: () => Promise<ForecastResponse>
+  build: () => Promise<ForecastResponse>,
+  shouldCache: (response: ForecastResponse) => boolean = () => true
 ): Promise<ForecastResponse> {
   const cached = await cache.get<ForecastResponse>(key);
 
@@ -29,6 +33,10 @@ export async function getOrBuildForecastResponse(
   }
 
   const fresh = await build();
-  await cache.set(key, fresh, ttlHours);
+  if (shouldCache(fresh)) {
+    await cache.set(key, fresh, ttlHours);
+  } else {
+    console.warn(`Not caching incomplete response for key: ${key}`);
+  }
   return fresh;
 }

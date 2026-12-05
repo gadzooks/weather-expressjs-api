@@ -39,7 +39,7 @@ These run before every milestone commit:
 | M0 | Kickoff: branch and this doc | ✅ Done |
 | M1 | Shared core refactor (runtime-agnostic) | ✅ Done |
 | M2 | Worker scaffold (wrangler, Hono, `/health`, `/geo`) | ✅ Done |
-| M3 | Forecast routes + edge cache | ⏳ Pending |
+| M3 | Forecast routes + edge cache | ✅ Done |
 | M4 | Remaining routes + middleware (geo, wta, CORS, headers, rate limit) | ⏳ Pending |
 | M5 | Worker tests + CI job | ⏳ Pending |
 | M6 | Deploy to dev (needs custom domain and Cloudflare account) | ⏳ Pending |
@@ -144,3 +144,53 @@ dependencies. Lambda behavior stays the same.
 | Smoke: `wrangler dev` | ✅ `/health` → `UP`; `/geo` → 9 regions / 32 locations; `/geo/cities` matches Express shape |
 
 **Follow-ups:** none.
+
+---
+
+## M3: Forecast routes + edge cache
+
+**Goal:** serve the real forecast endpoints from the Worker, cached in Cloudflare's edge cache.
+
+**Changes**
+| File | Change |
+|---|---|
+| `src/worker/edgeCache.ts` (new) | `createEdgeResponseCache()`: `ResponseCache` on `caches.default`. Keys are `<origin>/__cache/<CACHE_VERSION>/<key>`; `max-age` = TTL; writes go through `ctx.waitUntil`; adds `delete()` |
+| `src/worker/forecastService.ts` (new) | Two cache layers that mirror Lambda: whole response (`forecasts-real`) → per location (`forecast:real:<name>`, a `CachedForecast` envelope) → Visual Crossing. Concurrency 3, 5 s upstream timeout |
+| `src/worker/routes/forecasts.ts` (new) | `GET /forecasts/real`, `GET /forecasts/hourly/real`, `GET /forecasts/location/:name/real`, `POST /forecasts/clear`. Same headers, serializer, and error bodies as Express |
+| `src/utils/forecast/requestValidation.ts` (new) | Shared `validateHourlyRequest` and `locationNotFound` |
+| `src/routes/forecasts.ts` | Express hourly and location routes use the shared validator (resolves the "duplicate code" FIXME) |
+| `src/api/weather/forecastAssembler.ts` | `buildForecastForAllRegions(…, concurrency = 1)`: bounded parallel fetch; results are parsed in config order, so output is identical. Lambda still uses 1 (sequential) |
+| `src/services/cache/responseCache.ts` | `getOrBuildForecastResponse(…, shouldCache?)`: optional guard, default "always" (Lambda unchanged) |
+| `src/worker/env.ts`, `wrangler.toml` | `CACHE_VERSION = "v1"` in all envs |
+| Tests | Concurrency and order, `shouldCache`, `requestValidation` |
+
+**Decisions**
+- **Two edge-cache layers instead of `fetch(…, { cf: { cacheTtl } })`:** the per-location envelope gives `/location/:name/real` a real `metadata.cached` and `expiresAt`, as Lambda's NodeCache does. It also lets the full build reuse entries that already loaded.
+- **Partial responses are not cached:** the whole-response entry is stored only when all 32 locations succeeded. Failed locations are retried on the next request, and the rest come from the per-location cache.
+- **Concurrency 3, timeout 5 s:** found in the smoke tests below. A 1 s timeout dropped 2 locations, and concurrency 6 got HTTP 429 from Visual Crossing.
+- **`POST /forecasts/clear`** clears only the local data center and says so in the response. For global invalidation, bump `CACHE_VERSION`.
+- **Mock routes are not ported:** mock data is not bundled (see the Decisions table).
+- **Small behavior change in Express:** a repeated `?location=a&location=b` now returns 400 ("missing location") instead of 404 ("not found").
+
+**Smoke tests (`wrangler dev`, local Cache API simulation, real Visual Crossing key from `.dev.vars`)**
+| Run | Cold `/forecasts/real` | Warm | Locations |
+|---|---|---|---|
+| Sequential, 1 s timeout | 22.0 s | n/a | 30/32 (2 timeouts, **cached anyway**) |
+| Concurrency 6, 5 s timeout | 4.8 s | n/a | 29/32 (3 × HTTP 429) |
+| **Concurrency 3, 5 s timeout, no partial caching** | **9.9 s** | **86 ms** | **32/32**, warm identical to cold |
+
+Also verified: hourly date filtering (48 hours for 2 days), the 400/404 validation bodies, location `metadata.cached` = true on the second call, and `/clear` cleared 33 keys.
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 20 suites, 184 tests |
+| `yarn build` | ✅ no worker files in `dist/` |
+| `yarn sam:validate` | ✅ valid |
+| `yarn cf:typecheck` | ✅ |
+| `wrangler deploy --dry-run --env dev` | ✅ 190.3 KiB (43.2 KiB gzip) |
+
+**Follow-ups (existing Lambda issues found while testing; not changed, because Lambda must stay as it is)**
+1. **`isForecastCurrent` compares against the UTC date.** Visual Crossing's first date is the location's local (Pacific) date, so from about 4–5 pm Pacific until midnight every cached whole response counts as stale and is rebuilt. Both runtimes are affected (cheap rebuilds from the per-location cache, but the S3/edge whole-response layer is bypassed). Fix: compare against the forecast's own timezone (`tzoffset`) or allow "yesterday UTC".
+2. **Lambda's 1 s Visual Crossing timeout** can drop locations on a cold build, and the S3 layer then **caches the partial response** for the full TTL. Fix: raise the timeout and pass a `shouldCache` guard as the Worker does.

@@ -20,26 +20,48 @@ export type ForecastFetcher = (location: Location) => Promise<Forecast | null>;
 
 /**
  * Builds the normalized ForecastResponse for every location in every region.
- * Locations are fetched one at a time; a failed location is logged and skipped.
+ * A failed location is logged and skipped.
+ *
+ * @param concurrency max locations fetched at once (default 1 = sequential).
+ *   Results are always parsed in config order, so output is identical
+ *   regardless of concurrency.
  */
 export async function buildForecastForAllRegions(
   regionHash: RegionHash,
-  getForecast: ForecastFetcher
+  getForecast: ForecastFetcher,
+  concurrency: number = 1
 ): Promise<ForecastResponse> {
   const fcstResponse = initializeForecastResponse();
 
+  const work: { region: Region; location: Location }[] = [];
   for (const regionKey in regionHash) {
     // eslint-disable-next-line security/detect-object-injection
     const region = regionHash[regionKey];
     for (const location of region.locations) {
+      work.push({ region, location });
+    }
+  }
+
+  const results: (Forecast | null)[] = new Array(work.length).fill(null);
+  let next = 0;
+  const worker = async () => {
+    while (next < work.length) {
+      const i = next++;
       try {
-        const response = await getForecast(location);
-        parseResponse(response, fcstResponse, region, location);
+        // eslint-disable-next-line security/detect-object-injection
+        results[i] = await getForecast(work[i].location);
       } catch (error) {
         console.error(error);
       }
     }
-  }
+  };
+  const workers = Math.max(1, Math.min(concurrency, work.length));
+  await Promise.all(Array.from({ length: workers }, worker));
+
+  work.forEach(({ region, location }, i) => {
+    // eslint-disable-next-line security/detect-object-injection
+    parseResponse(results[i], fcstResponse, region, location);
+  });
 
   return fcstResponse;
 }

@@ -12,10 +12,12 @@ import { RegionHash } from '../interfaces/geo/Region';
 import { loadRegions } from '../utils/forecast/configParser';
 import {
   findLocationByName,
-  findRegionForLocation,
-  getAllLocationNames,
-  isValidISODate
+  findRegionForLocation
 } from '../utils/forecast/locationLookup';
+import {
+  locationNotFound,
+  validateHourlyRequest
+} from '../utils/forecast/requestValidation';
 import * as forecastCacheService from '../utils/cache/forecastCacheService';
 import * as s3CacheService from '../services/s3CacheService';
 import { getOrBuildForecastResponse } from '../services/cache/responseCache';
@@ -126,55 +128,16 @@ router.post('/clear', function (req, res) {
 // GET /hourly/mock - Hourly forecast for a single location (mock data)
 router.get('/hourly/mock', async function (req, res) {
   try {
-    // Validate required location parameter
-    const locationName = req.query.location as string;
-    if (!locationName) {
-      return res.status(400).json({
-        error: 'Missing required parameter: location',
-        message: 'Please provide a location name (e.g., ?location=san_juan)',
-        example: '/forecasts/hourly/mock?location=san_juan'
-      });
+    const validated = validateHourlyRequest(
+      regionHash,
+      req.query,
+      '/forecasts/hourly/mock'
+    );
+    if (!validated.ok) {
+      return res.status(validated.status).json(validated.body);
     }
+    const { location, startDate, endDate } = validated;
 
-    // Find location in config
-    const location = findLocationByName(regionHash, locationName);
-    if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
-    }
-
-    // Validate optional date parameters
-    const startDate = req.query.startDate as string | undefined;
-    const endDate = req.query.endDate as string | undefined;
-
-    if (startDate && !isValidISODate(startDate)) {
-      return res.status(400).json({
-        error: 'Invalid startDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?startDate=2026-01-11'
-      });
-    }
-
-    if (endDate && !isValidISODate(endDate)) {
-      return res.status(400).json({
-        error: 'Invalid endDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?endDate=2026-01-13'
-      });
-    }
-
-    if (startDate && endDate && startDate > endDate) {
-      return res.status(400).json({
-        error: 'Invalid date range',
-        message: 'startDate must be before or equal to endDate'
-      });
-    }
-
-    // FIXME: generate mock data dynamically based on date range
-    // Fetch hourly forecast from daily cache
     const result: HourlyForecastResponse = await getHourlyForecastForLocation(
       location,
       mockVisualCrossingForecast,
@@ -201,51 +164,16 @@ router.get('/hourly/mock', async function (req, res) {
 
 // GET /hourly/real - Hourly forecast for a single location (real API)
 router.get('/hourly/real', async function (req, res) {
-  // FIXME: refactor duplicate code with /hourly/mock
   try {
-    const locationName = req.query.location as string;
-    if (!locationName) {
-      return res.status(400).json({
-        error: 'Missing required parameter: location',
-        message: 'Please provide a location name (e.g., ?location=san_juan)',
-        example: '/forecasts/hourly/real?location=san_juan'
-      });
+    const validated = validateHourlyRequest(
+      regionHash,
+      req.query,
+      '/forecasts/hourly/real'
+    );
+    if (!validated.ok) {
+      return res.status(validated.status).json(validated.body);
     }
-
-    const location = findLocationByName(regionHash, locationName);
-    if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
-    }
-
-    const startDate = req.query.startDate as string | undefined;
-    const endDate = req.query.endDate as string | undefined;
-
-    if (startDate && !isValidISODate(startDate)) {
-      return res.status(400).json({
-        error: 'Invalid startDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?startDate=2026-01-11'
-      });
-    }
-
-    if (endDate && !isValidISODate(endDate)) {
-      return res.status(400).json({
-        error: 'Invalid endDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?endDate=2026-01-13'
-      });
-    }
-
-    if (startDate && endDate && startDate > endDate) {
-      return res.status(400).json({
-        error: 'Invalid date range',
-        message: 'startDate must be before or equal to endDate'
-      });
-    }
+    const { location, startDate, endDate } = validated;
 
     const result: HourlyForecastResponse = await getHourlyForecastForLocation(
       location,
@@ -279,11 +207,8 @@ router.get('/location/:locationName/mock', async function (req, res) {
     // Find location in config
     const location = findLocationByName(regionHash, locationName);
     if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
+      const notFound = locationNotFound(regionHash, locationName);
+      return res.status(notFound.status).json(notFound.body);
     }
 
     // Find region for this location
@@ -329,11 +254,8 @@ router.get('/location/:locationName/real', async function (req, res) {
     // Find location in config
     const location = findLocationByName(regionHash, locationName);
     if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
+      const notFound = locationNotFound(regionHash, locationName);
+      return res.status(notFound.status).json(notFound.body);
     }
 
     // Find region for this location

@@ -3,5 +3,7 @@ export interface Env {
   ENVIRONMENT: string;
   CACHE_TTL_HOURS: string;
   ALLOWED_ORIGINS: string;
+  /** Part of every edge-cache key; bump to invalidate globally */
+  CACHE_VERSION?: string;
   VC_API_KEY?: string; // secret
 }

@@ -64,4 +64,21 @@ describe('getOrBuildForecastResponse', () => {
     ).resolves.toBe(fresh);
     expect(build).toHaveBeenCalledTimes(1);
   });
+
+  it('does not store a response rejected by shouldCache', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const cache = memoryCache();
+    const fresh = responseWithDate(today());
+
+    await getOrBuildForecastResponse(
+      cache,
+      'k',
+      3,
+      async () => fresh,
+      () => false
+    );
+
+    expect(cache.set).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
 });

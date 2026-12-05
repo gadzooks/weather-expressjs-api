@@ -3,6 +3,7 @@
 import { Hono } from 'hono';
 import { Env } from './env';
 import geo from './routes/geo';
+import forecasts from './routes/forecasts';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -17,5 +18,6 @@ app.get('/health', (c) =>
 );
 
 app.route('/geo', geo);
+app.route('/forecasts', forecasts);
 
 export default app;
