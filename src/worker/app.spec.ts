@@ -112,7 +112,7 @@ describe('GET /forecasts/real', () => {
     };
     expect(body.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
     expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
-    expect(first.headers.get('Cache-Control')).toContain('max-age=3600');
+    expect(first.headers.get('Cache-Control')).toBe('private, max-age=3600');
 
     const second = await request('/forecasts/real');
     expect(await second.json()).toEqual(body);

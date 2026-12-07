@@ -34,7 +34,9 @@ const service = (c: AppContext) =>
 // Same headers and serializer as the Express routes
 function sendData(c: AppContext, data: unknown) {
   return c.body(serializeWithoutNulls({ data }), 200, {
-    'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+    // private: responses need a session token, so shared caches must not reuse
+    // them for other clients (the browser may still cache them)
+    'Cache-Control': 'private, max-age=3600',
     'Content-Type': 'application/json',
     Vary: 'Accept-Encoding'
   });

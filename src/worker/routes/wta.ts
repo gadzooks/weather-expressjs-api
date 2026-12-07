@@ -38,7 +38,7 @@ wta.get('/reports', async (c) => {
       await cache.set(key, result, WTA_TTL_HOURS);
     }
 
-    c.header('Cache-Control', 'public, max-age=1800, s-maxage=1800');
+    c.header('Cache-Control', 'private, max-age=1800'); // see forecasts.ts
     c.header('Vary', 'Accept-Encoding');
     return c.json({ data: result });
   } catch (err) {

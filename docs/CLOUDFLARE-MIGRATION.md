@@ -44,7 +44,7 @@ These run before every milestone commit:
 | M5 | Worker tests + CI job | ✅ Done |
 | M6 | Deploy to dev (custom domain) + fit Workers Free | ✅ Done |
 | M7 | Session auth on the Worker (Turnstile + signed session token) | ✅ Done |
-| M8 | Frontend (weather-react): Turnstile session + shared API client | ⏳ Pending |
+| M8 | Frontend (weather-react): Turnstile session + shared API client | ✅ Done (local branch, not pushed) |
 
 Out of scope: cutover and removal of the SAM files.
 
@@ -425,3 +425,57 @@ Not applied: the wrangler token has `zone (read)` only, and the expression was n
 **Follow-ups**
 1. The frontend must send session tokens (M8) before qa/prod can use `AUTH_MODE = "required"`.
 2. qa/prod need their own Turnstile widgets (or the same widget with more hostnames) and secrets when they are deployed.
+
+---
+
+## M8: Frontend session client (weather-react)
+
+**Goal:** the website gets a session from the Worker and sends it on every API call, while still working unchanged against Lambda.
+
+**Repo:** `weather-react`, branch **`feature/turnstile-session`** (from `master`, committed locally, **not pushed or deployed**).
+
+**Changes (weather-react)**
+| File | Change |
+|---|---|
+| `src/api/session.ts` (new) | `createSessionManager()`: loads Turnstile (`render=explicit`), runs the invisible widget, POSTs to `/auth/session`, keeps `{token, expiresAt}` in memory and `sessionStorage`, renews 1 min before expiry, and shares one in-flight request between callers. **Disabled when `VITE_TURNSTILE_SITE_KEY` is unset** (`getSession()` → `null`) |
+| `src/api/apiFetch.ts` (new) | Wraps `fetchWithRetries`: adds `Authorization: Bearer <session>`; on 401 clears the session, gets a new one and retries **once**. With sessions disabled it sends the legacy `VITE_WEATHER_JWT_TOKEN` (if set), as before |
+| `SummaryTableLoader.tsx`, `LocationDetailWrapper.tsx`, `HourlyForecastPage.tsx`, `src/api/hourlyForecast.ts`, `src/api/locationForecast.ts` | `fetchWithRetries` + hand-built JWT header → `apiFetch` (the duplicated `WEATHER_JWT_TOKEN` constants are gone) |
+| `TripReports.tsx` | Plain `fetch` → `apiFetch(…, { maxRetries: 0 })` (WTA calls now carry the session too) |
+| `render.yaml`, `.env.example` | Document `VITE_TURNSTILE_SITE_KEY` (set it only where `VITE_WEATHER_API` points at the Worker) |
+| `src/api/session.test.ts`, `src/api/apiFetch.test.ts` (new) | 13 unit tests |
+
+**Decisions**
+- **The site key is not committed in `.env.development`.** That file still points at the dev Lambda, which has no `/auth/session`; with a key set, every page load would run Turnstile and fail the session call first. For local testing against the Worker, `.env.development.local` (git-ignored) sets `VITE_WEATHER_API=https://dev-weather-api.weekendwanderings.com` and the dev site key.
+- If a session can't be created (e.g. Turnstile blocked by an extension), the request goes out without a token, and the page shows its usual error.
+
+**Worker change found during this milestone (this repo)**
+- Forecast and WTA responses were `Cache-Control: public, …, s-maxage=…` (copied from Express). With auth, a shared cache could hand an authenticated response to a client without a token. They are now **`private, max-age=…`** (the browser still caches them). `src/worker/routes/forecasts.ts`, `src/worker/routes/wta.ts`; the test asserts the header. Deployed to dev.
+
+**End-to-end check (Chrome, local frontend → dev Worker, storage cleared)**
+| Step | Result |
+|---|---|
+| Page load | ✅ Turnstile script + invisible challenge → `POST /auth/session` 200 → `GET /forecasts/real` 200; summary table rendered with all regions |
+| Stale token (`sessionStorage` set to an invalid token), then open Leavenworth → Trip Reports | ✅ `/api/wta/reports` 401 (×2, React StrictMode), **one** new Turnstile challenge + `/auth/session` 200, both retries 200, 6,588 trip reports rendered |
+| Forecast reload with the invalid token | 200 from the **browser's HTTP cache** (the Worker was never called), which is what led to the `private` change above |
+
+**Checks (weather-react)**
+| Check | Result |
+|---|---|
+| `npm test` (vitest) | ✅ 13 files, 154 tests (13 new) |
+| `npm run lint` | ✅ no errors |
+| `npm run build` | ✅ |
+| `tsc --noEmit` | 8 errors, all pre-existing in old test files (same count on `master`); none in changed files |
+
+`yarn test` fails locally with "command not found: vitest" (yarn install state); `npm test` runs the same script.
+
+**Checks (this repo, after the `private` change)**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn cf:typecheck` | ✅ |
+| `yarn cf:test` | ✅ 30 passed |
+
+**Follow-ups**
+1. **Rollout (needs a decision):** point the dev frontend at the Worker, i.e. set `VITE_WEATHER_API` and `VITE_TURNSTILE_SITE_KEY` on the Render dev service, then push and merge `feature/turnstile-session`. The branch is safe to merge before that: without the site key it behaves as today.
+2. Production widget/hostnames for qa/prod, then `AUTH_MODE = "required"` there.
+3. Unrelated, seen while testing: `/location/seattle` shows "Location not found" because slugs come from the description (`seattle-city`).
