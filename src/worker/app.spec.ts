@@ -7,6 +7,8 @@ import {
 } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from './app';
+import { issueSession, TURNSTILE_VERIFY_URL } from './auth';
+import { Env } from './env';
 import { regionHash } from './regions';
 
 const TOTAL_LOCATIONS = Object.values(regionHash).reduce(
@@ -16,21 +18,30 @@ const TOTAL_LOCATIONS = Object.values(regionHash).reduce(
 const today = () => new Date().toISOString().split('T')[0];
 
 let ip = 0;
+// One session token per test (AUTH_MODE is "required" in the top-level
+// wrangler.toml vars, which the tests use)
+let sessionToken = '';
+
 // Each test gets its own client IP so rate limits don't leak between tests,
-// and its own cache version so cache entries don't either.
+// and its own cache version so cache entries don't either. Requests carry the
+// test's session token unless `auth: false` or an Authorization header is set.
 async function request(
   path: string,
-  init: RequestInit = {},
+  init: RequestInit & { auth?: boolean } = {},
   envOverrides: Record<string, unknown> = {}
 ) {
-  const headers = new Headers(init.headers);
+  const { auth = true, ...requestInit } = init;
+  const headers = new Headers(requestInit.headers);
   if (!headers.has('CF-Connecting-IP')) {
     headers.set('CF-Connecting-IP', `10.0.0.${ip}`);
+  }
+  if (auth && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${sessionToken}`);
   }
   const ctx = createExecutionContext();
   const res = await app.request(
     `https://weather.test${path}`,
-    { ...init, headers },
+    { ...requestInit, headers },
     { ...env, CACHE_VERSION: `test-${ip}`, ...envOverrides },
     ctx
   );
@@ -61,8 +72,9 @@ function mockVisualCrossing(fail: (url: string) => boolean = () => false) {
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   ip++;
+  sessionToken = (await issueSession(env as Env)).token;
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -265,7 +277,7 @@ describe('middleware', () => {
     expect(res.headers.get('Strict-Transport-Security')).toBeTruthy();
   });
 
-  it('rate limits /forecasts per IP', async () => {
+  it('rate limits /forecasts per session', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const statuses: number[] = [];
     for (let i = 0; i < 21; i++) {
@@ -273,5 +285,160 @@ describe('middleware', () => {
     }
     expect(statuses.slice(0, 20).every((s) => s === 400)).toBe(true);
     expect(statuses[20]).toBe(429);
+
+    // A different session from the same IP has its own forecast budget
+    const other = (await issueSession(env as Env)).token;
+    const res = await request('/forecasts/hourly/real', {
+      headers: { Authorization: `Bearer ${other}` }
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('answers CORS preflight for POST /auth/session', async () => {
+    const res = await request('/auth/session', {
+      method: 'OPTIONS',
+      auth: false,
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type'
+      }
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('Access-Control-Allow-Methods')).toContain('POST');
+
+    // Preflights on protected routes are answered before the session check
+    const forecast = await request('/forecasts/real', {
+      method: 'OPTIONS',
+      auth: false,
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'Authorization'
+      }
+    });
+    expect(forecast.status).toBe(204);
+  });
+});
+
+describe('session auth', () => {
+  const protectedPaths = [
+    '/geo',
+    '/geo/cities',
+    '/forecasts/real',
+    '/forecasts/location/seattle/real',
+    '/api/wta/reports?region=abc'
+  ];
+
+  // Mocks Turnstile siteverify with the given result
+  function mockSiteverify(result: object, status = 200) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      expect(url).toBe(TURNSTILE_VERIFY_URL);
+      return Response.json(result, { status });
+    });
+  }
+
+  const postSession = (body: unknown) =>
+    request('/auth/session', {
+      method: 'POST',
+      auth: false,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+  it.each(protectedPaths)('401s without a token: %s', async (path) => {
+    const res = await request(path, { auth: false });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: 'unauthorized' });
+  });
+
+  it('keeps / and /health open', async () => {
+    expect((await request('/', { auth: false })).status).toBe(200);
+    expect((await request('/health', { auth: false })).status).toBe(200);
+  });
+
+  it('rejects tampered, foreign-key, expired and malformed tokens', async () => {
+    const [payload, signature] = sessionToken.split('.');
+    const forged = btoa(JSON.stringify({ sid: 'x', exp: 9999999999 }))
+      .replace(/=+$/, '')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_');
+    const otherKey = (
+      await issueSession({ ...(env as Env), SESSION_SIGNING_KEY: 'other' })
+    ).token;
+    const expired = (await issueSession(env as Env, Date.now() - 2 * 3600_000))
+      .token;
+
+    for (const token of [
+      `${forged}.${signature}`,
+      `${payload}.${signature.slice(0, -2)}AA`,
+      otherKey,
+      expired,
+      'garbage',
+      `${payload}.`
+    ]) {
+      const res = await request('/geo', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      expect(res.status, token).toBe(401);
+    }
+  });
+
+  it('accepts a valid token', async () => {
+    expect((await request('/geo')).status).toBe(200);
+  });
+
+  it('is skipped when AUTH_MODE is off', async () => {
+    const res = await request('/geo', { auth: false }, { AUTH_MODE: 'off' });
+    expect(res.status).toBe(200);
+  });
+
+  it('POST /auth/session issues a working token for a solved challenge', async () => {
+    const fetchSpy = mockSiteverify({ success: true, hostname: 'localhost' });
+    const res = await postSession({ turnstileToken: 'challenge-ok' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const { token, expiresAt } = (await res.json()) as {
+      token: string;
+      expiresAt: number;
+    };
+    expect(expiresAt).toBeGreaterThan(Date.now() + 59 * 60_000);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    fetchSpy.mockRestore();
+    const geo = await request('/geo', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    expect(geo.status).toBe(200);
+  });
+
+  it('POST /auth/session rejects failed challenges and foreign hostnames', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockSiteverify({
+      success: false,
+      'error-codes': ['invalid-input-response']
+    });
+    expect((await postSession({ turnstileToken: 'bad' })).status).toBe(403);
+
+    vi.restoreAllMocks();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockSiteverify({ success: true, hostname: 'evil.example' });
+    expect((await postSession({ turnstileToken: 'ok' })).status).toBe(403);
+  });
+
+  it('POST /auth/session requires a turnstileToken', async () => {
+    expect((await postSession({})).status).toBe(400);
+    expect((await postSession('not json')).status).toBe(400);
+  });
+
+  it('rate limits POST /auth/session per IP', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push((await postSession({})).status);
+    }
+    expect(statuses.slice(0, 10).every((s) => s === 400)).toBe(true);
+    expect(statuses[10]).toBe(429);
   });
 });

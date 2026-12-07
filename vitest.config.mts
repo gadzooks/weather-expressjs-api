@@ -19,7 +19,14 @@ export default defineConfig({
     yamlAsText,
     cloudflareTest({
       wrangler: { configPath: './wrangler.toml' },
-      miniflare: { bindings: { VC_API_KEY: 'test-key' } }
+      miniflare: {
+        bindings: {
+          VC_API_KEY: 'test-key',
+          // Turnstile's always-pass test secret; siteverify is mocked anyway
+          TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+          SESSION_SIGNING_KEY: 'test-signing-key'
+        }
+      }
     })
   ],
   test: {

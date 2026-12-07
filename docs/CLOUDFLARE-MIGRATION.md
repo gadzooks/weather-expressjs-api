@@ -43,7 +43,7 @@ These run before every milestone commit:
 | M4 | Remaining routes + middleware (wta, CORS, headers, rate limit) | ✅ Done |
 | M5 | Worker tests + CI job | ✅ Done |
 | M6 | Deploy to dev (custom domain) + fit Workers Free | ✅ Done |
-| M7 | Session auth on the Worker (Turnstile + signed session token) | ⏳ Pending |
+| M7 | Session auth on the Worker (Turnstile + signed session token) | ✅ Done |
 | M8 | Frontend (weather-react): Turnstile session + shared API client | ⏳ Pending |
 
 Out of scope: cutover and removal of the SAM files.
@@ -346,3 +346,82 @@ Requests blocked by Cloudflare's DDoS protection or a zone WAF rule never reach 
 **Follow-ups**
 1. **CPU time on Free.** Tail logs show ~100–126 ms CPU for both cold and warm `/forecasts/real` (the warm path parses and re-serializes the 5.1 MB cached response). Requests succeed today, but Free's nominal limit is 10 ms. Possible fix: on a warm hit, stream the cached body directly (store the first forecast date in a header for the freshness check), which takes CPU near zero. A cold build still parses 32 upstream payloads.
 2. qa/prod custom domains (`qa-weather-api…`, `weather-api…`) are added when those envs are deployed.
+
+---
+
+## M7: Session auth on the Worker
+
+**Goal:** only browsers running the website can use the API, with throttling per user session instead of only per IP.
+
+**Why Turnstile and not an API key:** anything shipped to a browser can be copied (the frontend's current `VITE_WEATHER_JWT_TOKEN` is in the public bundle, and the API never checked it). Instead, the browser passes an invisible **Cloudflare Turnstile** challenge (free), the Worker verifies it with Cloudflare and issues a **short-lived signed session token**, and API calls carry that token. Scripts must solve a Turnstile challenge for every session, which makes bulk abuse expensive. It cannot prove that a request came from our code.
+
+**Flow**
+1. The browser gets a Turnstile token (invisible widget, site key in the frontend).
+2. `POST /auth/session` with `{ "turnstileToken": "…" }`. The Worker calls `siteverify` with the secret and requires `success` and a `hostname` from our sites. It returns `{ token, expiresAt }` (60 min, `Cache-Control: no-store`).
+3. API calls send `Authorization: Bearer <token>`. The token is `base64url({sid, exp}).base64url(HMAC-SHA256)`, verified with `crypto.subtle.verify` (constant-time). Nothing is stored server side.
+
+**Changes**
+| File | Change |
+|---|---|
+| `src/worker/auth.ts` (new) | `issueSession`, `verifySession`, `bearerToken`, `verifyTurnstile`, `allowedHostnames` (Web Crypto only, no new deps) |
+| `src/worker/routes/session.ts` (new) | `POST /auth/session` (400 missing token, 403 failed challenge or foreign hostname, 500 misconfigured) |
+| `src/worker/middleware.ts` | `requireSession` (401 `{ error: 'unauthorized' }`, when `AUTH_MODE = "required"`); `rateLimit()` takes a key function (`byIp`, `bySessionOrIp`); CORS allows `POST` |
+| `src/worker/app.ts` | `/auth/*` limited by `SESSION_RATE_LIMITER` (10/min per IP); `requireSession` on `/geo`, `/geo/*`, `/forecasts/*`, `/api/wta/*`; the forecast limit (20/min) is now **per session** (per IP without one) |
+| `src/worker/env.ts` | `AUTH_MODE`, `SESSION_TTL_MINUTES`, `TURNSTILE_HOSTNAMES`, secrets `TURNSTILE_SECRET_KEY` / `SESSION_SIGNING_KEY`, `SESSION_RATE_LIMITER` |
+| `wrangler.toml` | `AUTH_MODE`: local and dev `required`, qa/prod `off` until their frontends send tokens. `SESSION_RATE_LIMITER` per env (namespace ids 1003/1013/1023/1033). Local `TURNSTILE_HOSTNAMES = "localhost,example.com"` (test keys report `example.com`) |
+| `vitest.config.mts` | Test bindings for the two new secrets |
+| `src/worker/app.spec.ts` | Requests carry a session by default (`auth: false` to opt out); 15 new tests (below) |
+
+**Open vs protected**
+- Open: `/`, `/health`, `POST /auth/session`, and every CORS preflight (`OPTIONS` is answered by the CORS middleware before the session check).
+- Protected: `/geo`, `/geo/:id`, all `/forecasts/*` (including `POST /forecasts/clear`), `/api/wta/*`.
+
+**Dev setup (done)**
+- Turnstile widget **`weather-dev`** (invisible) created through the API. Site key `0x4AAAAAAGk4ITFEKE8PF9-e` (public, goes in the frontend). Hostnames: `dev-weather-react.onrender.com`, `beta-weather-react.onrender.com`, `localhost`.
+- Secrets on `weather-cf-dev`: `TURNSTILE_SECRET_KEY` (from the widget; also visible in the dashboard under Turnstile) and `SESSION_SIGNING_KEY` (`openssl rand -base64 32`). Neither was printed or stored. Rotating the signing key logs out every session.
+- Local `wrangler dev`: add `TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA` and any `SESSION_SIGNING_KEY` to `.dev.vars`, and use the test site key `1x00000000000000000000AA` in the frontend.
+
+**What the tests cover (30 total, 15 new)**
+- 401 without a token on every protected path; `/` and `/health` stay open
+- Rejected tokens: forged payload, altered signature, signed with another key, expired, malformed
+- Valid token accepted; `AUTH_MODE = "off"` skips the check
+- `/auth/session`: issues a working token (siteverify mocked); 403 for a failed challenge and for a foreign hostname; 400 without a token or with a non-JSON body; 429 on the 11th request in a minute
+- Forecast rate limit is per session: a second session from the same IP has its own budget
+- Preflights answered (204) for `POST /auth/session` and protected routes
+
+**Smoke tests (`https://dev-weather-api.weekendwanderings.com`)**
+| Request | Result |
+|---|---|
+| `/health`, `/` | ✅ 200 |
+| `/geo`, `/geo/cities`, `/forecasts/real`, `/forecasts/hourly/real`, `/forecasts/location/seattle/real`, `/api/wta/reports`, `POST /forecasts/clear` without a token | ✅ 401 |
+| Bad bearer token | ✅ 401 |
+| `POST /auth/session` with no body | ✅ 400 |
+| `POST /auth/session` with a bogus Turnstile token | ✅ 403 (real `siteverify` call with the real secret) |
+| Preflight on `/forecasts/real` | ✅ 204 |
+
+The full flow (real Turnstile token → session → data) is verified in M8 with the frontend.
+
+**Optional WAF rule (dashboard: weekendwanderings.com → Security → WAF → Custom rules → Block)**
+Requests without any `Authorization` header are blocked at the edge, before the Worker, so they are not billed and don't count toward the 100k/day Free limit. Forged tokens still reach the Worker and get a cheap 401.
+```
+(http.host eq "dev-weather-api.weekendwanderings.com"
+ and http.request.method ne "OPTIONS"
+ and not http.request.uri.path in {"/" "/health" "/auth/session"}
+ and not any(lower(http.request.headers.names[*])[*] eq "authorization"))
+```
+Not applied: the wrangler token has `zone (read)` only, and the expression was not tested here. Paste it into the expression editor (which validates it), then check that `curl …/geo` returns Cloudflare's block page (403) and `/health` still returns 200.
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 21 suites, 186 tests |
+| `yarn build` | ✅ |
+| `yarn sam:validate` | ✅ valid |
+| `yarn cf:typecheck` | ✅ |
+| `yarn cf:test` | ✅ 30 passed |
+| `wrangler deploy --dry-run --env dev` | ✅ 839 KiB (205 KiB gzip), 3 rate-limit bindings |
+
+**Follow-ups**
+1. The frontend must send session tokens (M8) before qa/prod can use `AUTH_MODE = "required"`.
+2. qa/prod need their own Turnstile widgets (or the same widget with more hostnames) and secrets when they are deployed.

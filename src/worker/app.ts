@@ -2,13 +2,19 @@
 // can import the app directly.
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
-import { Env } from './env';
-import { corsMiddleware, rateLimit } from './middleware';
+import {
+  AppEnv,
+  bySessionOrIp,
+  corsMiddleware,
+  rateLimit,
+  requireSession
+} from './middleware';
 import geo from './routes/geo';
 import forecasts from './routes/forecasts';
 import wta from './routes/wta';
+import session from './routes/session';
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<AppEnv>();
 
 app.use(corsMiddleware);
 app.use(secureHeaders());
@@ -29,14 +35,34 @@ app.get('/health', (c) =>
   })
 );
 
-// Stricter limit for forecasts, as in Express
+// Session tokens are issued per solved Turnstile challenge; limit per IP
+app.use(
+  '/auth/*',
+  rateLimit('SESSION_RATE_LIMITER', {
+    error: 'Too many session requests, please try again later',
+    retryAfter: '1 minute'
+  })
+);
+app.route('/auth', session);
+
+// API routes need a session when AUTH_MODE = "required" (/, /health and
+// /auth/session stay open)
+for (const path of ['/geo', '/geo/*', '/forecasts/*', '/api/wta/*']) {
+  app.use(path, requireSession);
+}
+
+// Stricter limit for forecasts, as in Express; per session when there is one
 app.use(
   '/forecasts/*',
-  rateLimit('FORECAST_RATE_LIMITER', {
-    error: 'Too many forecast requests from this IP, please try again later',
-    retryAfter: '1 minute',
-    tip: 'Forecast data is cached for hours - repeated requests are unnecessary'
-  })
+  rateLimit(
+    'FORECAST_RATE_LIMITER',
+    {
+      error: 'Too many forecast requests, please try again later',
+      retryAfter: '1 minute',
+      tip: 'Forecast data is cached for hours - repeated requests are unnecessary'
+    },
+    bySessionOrIp
+  )
 );
 
 app.route('/geo', geo);
