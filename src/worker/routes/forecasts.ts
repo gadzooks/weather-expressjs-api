@@ -7,7 +7,8 @@ import { regionHash } from '../regions';
 import {
   ALL_REGIONS_KEY,
   createForecastService,
-  locationKey
+  locationKey,
+  PARTIAL_BUILD_KEY
 } from '../forecastService';
 import { buildHourlyResponse } from '../../api/weather/forecastAssembler';
 import {
@@ -134,6 +135,7 @@ forecasts.post('/clear', async (c) => {
     const { cache } = service(c);
     const keys = [
       ALL_REGIONS_KEY,
+      PARTIAL_BUILD_KEY,
       ...Object.values(regionHash).flatMap((r) => r.locations.map(locationKey))
     ];
     const results = await Promise.all(keys.map((k) => cache.delete(k)));

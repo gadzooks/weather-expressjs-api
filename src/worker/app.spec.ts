@@ -107,6 +107,22 @@ describe('GET /forecasts/real', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS); // no new calls
   });
 
+  it('stays within the Workers Free subrequest limit (50) on a cold build', async () => {
+    const fetchSpy = mockVisualCrossing();
+    const match = vi.spyOn(caches.default, 'match');
+    const put = vi.spyOn(caches.default, 'put');
+
+    await request('/forecasts/real');
+    const subrequests =
+      fetchSpy.mock.calls.length +
+      match.mock.calls.length +
+      put.mock.calls.length;
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+    expect(match).toHaveBeenCalledTimes(2); // whole response + partial build
+    expect(put).toHaveBeenCalledTimes(1); // whole response
+    expect(subrequests).toBeLessThanOrEqual(50);
+  });
+
   it('does not cache a partial response; retries only failed locations', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -127,7 +143,7 @@ describe('GET /forecasts/real', () => {
       data: { locations: { allIds: string[] } };
     };
     expect(second.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
-    // Only Seattle was fetched again; the rest came from the per-location cache
+    // Only Seattle was fetched again; the rest came from the partial-build entry
     expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS + 1);
   });
 

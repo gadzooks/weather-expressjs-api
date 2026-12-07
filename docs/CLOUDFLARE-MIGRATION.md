@@ -16,7 +16,7 @@ unchanged until the cutover is decided separately.
 | Caching | Cloudflare edge cache (Cache API, `caches.default`) | Free and unmetered. A per-data-center cache is fine for a mostly PNW audience |
 | Shared code | Runtime-agnostic core (config parsing, forecast normalization, lookups) | Lambda and the Worker use the same business logic |
 | Mock data | Not served by the Worker (use `yarn start` for mock endpoints) | `tests/mock_service_data` is 8.1 MB, above the Worker bundle limits |
-| Plan | Workers Paid ($5/mo) recommended | The free plan allows 50 subrequests per invocation; a cold forecast makes 32 (one per location) |
+| Plan | Workers Free for now (decided in M6) | A cold forecast build was reworked to fit the 50-subrequest limit (35 worst case). Free never bills; past 100k requests/day the account's Workers fail until 00:00 UTC. Paid ($5/mo) has no cap and bills overage, with no spend limit |
 
 ### Edge cache caveats
 - The Cache API does **nothing on `*.workers.dev`**. The Worker needs a custom domain whose DNS is on Cloudflare.
@@ -42,7 +42,9 @@ These run before every milestone commit:
 | M3 | Forecast routes + edge cache | ✅ Done |
 | M4 | Remaining routes + middleware (wta, CORS, headers, rate limit) | ✅ Done |
 | M5 | Worker tests + CI job | ✅ Done |
-| M6 | Deploy to dev (needs custom domain and Cloudflare account) | ⏳ Pending |
+| M6 | Deploy to dev (custom domain) + fit Workers Free | ✅ Done |
+| M7 | Session auth on the Worker (Turnstile + signed session token) | ⏳ Pending |
+| M8 | Frontend (weather-react): Turnstile session + shared API client | ⏳ Pending |
 
 Out of scope: cutover and removal of the SAM files.
 
@@ -281,3 +283,66 @@ Also verified: hourly date filtering (48 hours for 2 days), the 400/404 validati
 | `wrangler deploy --dry-run --env dev` | ✅ 832 KiB (203 KiB gzip) |
 
 **Follow-ups:** none.
+
+---
+
+## M6: Deploy to dev
+
+**Goal:** run the Worker on a real custom domain (so the edge cache works) and verify it against Visual Crossing.
+
+**Setup**
+- `weekendwanderings.com` is already an active zone in the Cloudflare account (Free website plan). The Worker uses a **Workers Custom Domain**: wrangler creates the DNS record and certificate on deploy.
+- Dev URL: **`https://dev-weather-api.weekendwanderings.com`** (Worker `weather-cf-dev`).
+- `VC_API_KEY` set with `wrangler secret put --env dev` (same key as `.dev.vars`).
+
+**Changes**
+| File | Change |
+|---|---|
+| `wrangler.toml` | `[env.dev]`: `routes = [{ pattern = "dev-weather-api.weekendwanderings.com", custom_domain = true }]`, `workers_dev = false` (the edge cache is a no-op on `*.workers.dev`, so serve only on the custom domain) |
+| `src/worker/forecastService.ts` | Full build (`/forecasts/real`) no longer reads or writes per-location entries. On a whole-response miss it reads **one** partial-build entry (`forecasts-real-partial`), fetches only the missing locations, and stores either the whole response (complete) or the partial entry (incomplete) |
+| `src/worker/routes/forecasts.ts` | `POST /forecasts/clear` also deletes the partial-build entry |
+| `src/worker/app.spec.ts` | New test: cold build = 32 fetches + 2 cache reads + 1 cache write (≤ 50) |
+
+**Finding: the Workers Free subrequest limit**
+- The account is on **Workers Free**: 50 subrequests per invocation, and **Cache API calls count**.
+- The M3 design did a cache read + Visual Crossing fetch + cache write per location: about 97 subrequests on a cold build.
+- On the first deploy, a cold `/forecasts/real` returned **17/32 locations**. Logs showed 64 × `Too many subrequests by single Worker invocation`. (The partial response wasn't cached, so it filled in after 2–3 requests.)
+- **Decision:** stay on Free and fit the limit. Worst case is now 1 whole read + 1 partial read + 32 fetches + 1 write = **35**.
+- Behavior kept: partial responses aren't cached and only failed locations are re-fetched (M5 test still passes). `/location/:name/real` and `/hourly/real` keep their own per-location entries (2–3 subrequests each).
+
+**Free vs Paid (for the qa/prod decision)**
+| | Workers Free | Workers Paid ($5/mo, whole account) |
+|---|---|---|
+| Daily cap | 100k requests/day across the account; then **all** the account's Workers fail until 00:00 UTC | None |
+| Bill | Always $0 | 10M requests + 30M CPU-ms included, then ~$0.30/M requests; **no spending cap** |
+| Limits | 50 subrequests, 10 ms CPU (nominal) | 10,000 subrequests (configurable), 30 s CPU |
+
+Requests blocked by Cloudflare's DDoS protection or a zone WAF rule never reach the Worker and are not billed on either plan.
+
+**Smoke tests (`https://dev-weather-api.weekendwanderings.com`)**
+| Check | Result |
+|---|---|
+| `/health` | ✅ `UP`, `environment: dev` |
+| `/geo` | ✅ all regions |
+| Cold `/forecasts/real` (fresh `CACHE_VERSION` probe, after the fix) | ✅ **32/32**, 0 subrequest errors, ~3.1 s |
+| Warm `/forecasts/real` | ✅ identical body, ~0.5 s (5.1 MB) |
+| `/forecasts/hourly/real`, 400 / 404 validation | ✅ |
+| CORS allowed / denied | ✅ ACAO only for allowed origins |
+| Security headers | ✅ HSTS, nosniff, SAMEORIGIN |
+| WTA | ✅ 400 without region; second call 0.11 s vs 0.97 s (edge cache) |
+| `weather-cf-dev.karwande.workers.dev` | ✅ 404 (disabled) |
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 21 suites, 186 tests |
+| `yarn build` | ✅ |
+| `yarn sam:validate` | ✅ valid |
+| `yarn cf:typecheck` | ✅ |
+| `yarn cf:test` | ✅ 16 passed |
+| `wrangler deploy --dry-run --env dev` | ✅ 833 KiB (203 KiB gzip) |
+
+**Follow-ups**
+1. **CPU time on Free.** Tail logs show ~100–126 ms CPU for both cold and warm `/forecasts/real` (the warm path parses and re-serializes the 5.1 MB cached response). Requests succeed today, but Free's nominal limit is 10 ms. Possible fix: on a warm hit, stream the cached body directly (store the first forecast date in a header for the freshness check), which takes CPU near zero. A cold build still parses 32 upstream payloads.
+2. qa/prod custom domains (`qa-weather-api…`, `weather-api…`) are added when those envs are deployed.

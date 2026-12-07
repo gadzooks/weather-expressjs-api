@@ -34,6 +34,12 @@ simple = { limit = 20, period = 60 }
 
 [env.dev]
 name = "weather-cf-dev"
+# Custom domain: the Cache API is a no-op on *.workers.dev, so serve only here.
+# Wrangler creates the DNS record and certificate on deploy.
+workers_dev = false
+routes = [
+  { pattern = "dev-weather-api.weekendwanderings.com", custom_domain = true },
+]
 [env.dev.vars]
 ENVIRONMENT = "dev"
 CACHE_TTL_HOURS = "24"
@@ -86,4 +92,4 @@ name = "FORECAST_RATE_LIMITER"
 namespace_id = "1032"
 simple = { limit = 20, period = 60 }
 
-# Custom-domain routes are added in M6 (required for the edge cache).
+# qa/prod custom domains are added when those envs are deployed.
