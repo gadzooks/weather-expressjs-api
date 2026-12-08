@@ -46,70 +46,53 @@ namespace_id = "1003"
 simple = { limit = 10, period = 60 }
 # (ratelimits are not inherited: repeated per env with unique namespace_ids)
 
-[env.dev]
-name = "weather-cf-dev"
-# Custom domain: the Cache API is a no-op on *.workers.dev, so serve only here.
-# Wrangler creates the DNS record and certificate on deploy.
+# Two environments (see docs/CLOUDFLARE-MIGRATION.md, M10):
+#   staging: deployed by CI on every push to master
+#   prod:    deployed by the manual "Deploy Worker" workflow
+# Both serve only on their custom domain: the Cache API is a no-op on
+# *.workers.dev. Wrangler creates the DNS record and certificate on deploy.
+
+[env.staging]
+name = "weather-cf-staging"
 workers_dev = false
 routes = [
-  { pattern = "dev-weather-api.weekendwanderings.com", custom_domain = true },
+  { pattern = "staging-weather-api.weekendwanderings.com", custom_domain = true },
 ]
-[env.dev.vars]
-ENVIRONMENT = "dev"
-CACHE_TTL_HOURS = "24"
+[env.staging.vars]
+ENVIRONMENT = "staging"
+CACHE_TTL_HOURS = "12"
 CACHE_VERSION = "v1"
 ALLOWED_ORIGINS = "https://beta-weather-react.onrender.com,https://dev-weather-react.onrender.com,http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173,http://localhost:5174"
 AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
 
-[[env.dev.ratelimits]]
+[[env.staging.ratelimits]]
 name = "GLOBAL_RATE_LIMITER"
-namespace_id = "1011"
+namespace_id = "1041"
 simple = { limit = 100, period = 60 }
 
-[[env.dev.ratelimits]]
+[[env.staging.ratelimits]]
 name = "FORECAST_RATE_LIMITER"
-namespace_id = "1012"
+namespace_id = "1042"
 simple = { limit = 20, period = 60 }
 
-[[env.dev.ratelimits]]
+[[env.staging.ratelimits]]
 name = "SESSION_RATE_LIMITER"
-namespace_id = "1013"
-simple = { limit = 10, period = 60 }
-
-[env.qa]
-name = "weather-cf-qa"
-[env.qa.vars]
-ENVIRONMENT = "qa"
-CACHE_TTL_HOURS = "12"
-CACHE_VERSION = "v1"
-ALLOWED_ORIGINS = "https://qa-weather-react.onrender.com"
-AUTH_MODE = "off" # until the frontend sends session tokens
-SESSION_TTL_MINUTES = "60"
-
-[[env.qa.ratelimits]]
-name = "GLOBAL_RATE_LIMITER"
-namespace_id = "1021"
-simple = { limit = 100, period = 60 }
-
-[[env.qa.ratelimits]]
-name = "FORECAST_RATE_LIMITER"
-namespace_id = "1022"
-simple = { limit = 20, period = 60 }
-
-[[env.qa.ratelimits]]
-name = "SESSION_RATE_LIMITER"
-namespace_id = "1023"
+namespace_id = "1043"
 simple = { limit = 10, period = 60 }
 
 [env.prod]
 name = "weather-cf-prod"
+workers_dev = false
+routes = [
+  { pattern = "weather-api.weekendwanderings.com", custom_domain = true },
+]
 [env.prod.vars]
 ENVIRONMENT = "prod"
 CACHE_TTL_HOURS = "3"
 CACHE_VERSION = "v1"
-ALLOWED_ORIGINS = "https://weather.weekendwanderings.com"
-AUTH_MODE = "off" # until the frontend sends session tokens
+ALLOWED_ORIGINS = "https://weather.weekendwanderings.com,https://weather-react.onrender.com"
+AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
 
 [[env.prod.ratelimits]]
@@ -126,5 +109,3 @@ simple = { limit = 20, period = 60 }
 name = "SESSION_RATE_LIMITER"
 namespace_id = "1033"
 simple = { limit = 10, period = 60 }
-
-# qa/prod custom domains are added when those envs are deployed.

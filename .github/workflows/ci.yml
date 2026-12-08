@@ -103,8 +103,10 @@ jobs:
       - name: Test Worker
         run: yarn cf:test
 
-      - name: Bundle Worker (dry run)
-        run: npx wrangler deploy --dry-run --env dev --outdir .wrangler/dry-run
+      - name: Bundle Worker (dry run, staging and prod)
+        run: |
+          npx wrangler deploy --dry-run --env staging --outdir .wrangler/dry-run-staging
+          npx wrangler deploy --dry-run --env prod --outdir .wrangler/dry-run-prod
         env:
           WRANGLER_SEND_METRICS: 'false'
 

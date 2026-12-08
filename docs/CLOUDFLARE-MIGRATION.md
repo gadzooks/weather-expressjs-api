@@ -5,6 +5,7 @@ The Worker is built **side by side** with the existing Lambda deployment. Lambda
 unchanged until the cutover is decided separately.
 
 - **Branch:** `feature/cloudflare-workers`
+- **Environments:** staging (`staging-weather-api.weekendwanderings.com`, auto on master) and prod (`weather-api.weekendwanderings.com`, manual). See M10 for the runbook.
 - **Started:** 2026-12-04
 
 ## Decisions
@@ -12,6 +13,7 @@ unchanged until the cutover is decided separately.
 | Decision | Choice | Why |
 |---|---|---|
 | Rollout | Side by side with Lambda | Keep prod serving traffic while the Worker is built and verified |
+| Environments | **staging + prod** only (M10) | One hop per change: master → staging automatically, prod by manual workflow. Lambda keeps its dev/qa/prod stacks until cutover |
 | Framework | [Hono](https://hono.dev) | Built for Workers, small, and the routes are thin |
 | Caching | Cloudflare edge cache (Cache API, `caches.default`) | Free and unmetered. A per-data-center cache is fine for a mostly PNW audience |
 | Shared code | Runtime-agnostic core (config parsing, forecast normalization, lookups) | Lambda and the Worker use the same business logic |
@@ -46,6 +48,7 @@ These run before every milestone commit:
 | M7 | Session auth on the Worker (Turnstile + signed session token) | ✅ Done |
 | M8 | Frontend (weather-react): Turnstile session + shared API client | ✅ Done (local branch, not pushed) |
 | M9 | Warm-path CPU (stream the cached body) + Pacific-date freshness | ✅ Done |
+| M10 | Staging + prod environments, deploy workflow, runbook | ✅ Staging live; prod configured, not deployed |
 
 Out of scope: cutover and removal of the SAM files.
 
@@ -522,3 +525,90 @@ Warm body byte-identical to the cold one; 32/32 locations. The probe deploys `AU
 | `yarn cf:typecheck` | ✅ |
 | `yarn cf:test` | ✅ 33 passed |
 | `wrangler deploy --dry-run --env dev` | ✅ 839 KiB (205 KiB gzip) |
+
+---
+
+## M10: Staging + prod and the deploy workflow
+
+**Goal:** two Worker environments with one hop per change, deployed by CI.
+
+**Environments**
+| | Staging | Prod |
+|---|---|---|
+| Worker | `weather-cf-staging` | `weather-cf-prod` (not deployed yet) |
+| API URL | `https://staging-weather-api.weekendwanderings.com` | `https://weather-api.weekendwanderings.com` |
+| Frontend (Render) | `dev-weather-react.onrender.com` (also beta, localhost) | `weather.weekendwanderings.com`, `weather-react.onrender.com` |
+| Deployed by | Every push to master (`deploy-worker.yml`) | Manual run of `deploy-worker.yml` (type `deploy`) |
+| Cache TTL | 12 h | 3 h |
+| Turnstile widget | `weather-staging` (site key `0x4AAAAAAGk4ITFEKE8PF9-e`) | `weather-prod` (to create) |
+
+**Changes**
+| File | Change |
+|---|---|
+| `wrangler.toml` | `[env.dev]` and `[env.qa]` replaced by `[env.staging]` (route, `workers_dev = false`, `AUTH_MODE = "required"`, rate-limit namespaces 1041–1043). `[env.prod]` gets its route, `workers_dev = false`, `AUTH_MODE = "required"`, and `weather-react.onrender.com` in `ALLOWED_ORIGINS` |
+| `package.json` | `cf:deploy:dev` / `cf:deploy:qa` → `cf:deploy:staging` (`cf:deploy:prod` kept) |
+| `.github/workflows/deploy-worker.yml` (new) | Push to master → typecheck, `cf:test`, deploy staging, smoke test. `workflow_dispatch` with `confirm: deploy` → the same for prod (master only). Smoke test: `/health` 200 with the right `environment`, `/geo` and `/forecasts/real` 401, preflight 204 |
+| `.github/workflows/ci.yml` | The `worker` job dry-runs both staging and prod |
+
+**Done in Cloudflare**
+- Deployed `weather-cf-staging` and set its secrets. `TURNSTILE_SECRET_KEY` was read from the widget through the API; `SESSION_SIGNING_KEY` is new; `VC_API_KEY` came from `.dev.vars`. None were printed.
+- Renamed Turnstile widget `weather-dev` → `weather-staging`. The site key and hostnames are unchanged.
+- **Deleted `weather-cf-dev`** and its custom domain. `dev-weather-api.weekendwanderings.com` no longer resolves.
+
+**Staging verification**
+| Check | Result |
+|---|---|
+| `/health` | ✅ 200, `environment: staging` |
+| `/geo`, `/forecasts/real`, `/api/wta/reports` without a token | ✅ 401 |
+| Preflight (allowed and disallowed origin) | ✅ 204 |
+| `POST /auth/session` with a bogus Turnstile token | ✅ 403 (real `siteverify`) |
+| Cold-build probe (fresh `CACHE_VERSION`, auth off for ~1 min) | ✅ 32/32, 0 subrequest errors; CPU cold 144 ms, warm **1 ms / 7 ms**; warm body byte-identical |
+| Browser (local frontend → staging, storage cleared) | ✅ Turnstile → `/auth/session` 200 → `/forecasts/real` 200 |
+| Workflow smoke-test step, run locally against staging | ✅ passed |
+
+**Before the workflow can run (user)**
+1. Create a Cloudflare API token: Dashboard → My Profile → API Tokens → **Edit Cloudflare Workers** template. Limit it to this account and the zone `weekendwanderings.com`.
+2. GitHub repo → Settings → Secrets → Actions: add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (shown by `npx wrangler whoami`).
+3. Optional: protection rules on the GitHub environments `worker-staging` / `worker-prod` (the workflow creates them on first use), e.g. a required reviewer for prod.
+
+### Runbook
+
+**Deploy**
+- Staging: merge to master. `deploy-worker.yml` runs and smoke-tests.
+- Prod: Actions → *Deploy Worker* → Run workflow on master → type `deploy`.
+- Manual alternative: `yarn cf:deploy:staging` / `yarn cf:deploy:prod` (needs `wrangler login`).
+
+**First prod deploy (one time)**
+1. Create the Turnstile widget `weather-prod` (invisible; hostnames `weather.weekendwanderings.com`, `weather-react.onrender.com`).
+2. Set the secrets on `--env prod`: `VC_API_KEY`, `TURNSTILE_SECRET_KEY` (from the widget), and `SESSION_SIGNING_KEY` (`openssl rand -base64 32`).
+3. Run the prod workflow, then do a cold-build probe and tail the logs.
+4. Optional: WAF rule for `weather-api.weekendwanderings.com` (expression in M7) and a Cloudflare usage notification.
+
+**Point a frontend at the Worker** (Render service → Environment, then redeploy, since `VITE_*` values are baked in at build time)
+- Staging (`dev-weather-react`): `VITE_WEATHER_API=https://staging-weather-api.weekendwanderings.com`, `VITE_TURNSTILE_SITE_KEY=0x4AAAAAAGk4ITFEKE8PF9-e`
+- Prod: `VITE_WEATHER_API=https://weather-api.weekendwanderings.com`, `VITE_TURNSTILE_SITE_KEY=<weather-prod site key>`
+
+**Rollback**
+- Frontend back to Lambda: set `VITE_WEATHER_API` back to the Lambda URL, remove `VITE_TURNSTILE_SITE_KEY`, and redeploy on Render. Lambda is untouched.
+- Worker to the previous version: `npx wrangler rollback --env <staging|prod>` (or Dashboard → Workers → Deployments).
+
+**Rotate secrets**
+| Secret | How | Effect |
+|---|---|---|
+| `SESSION_SIGNING_KEY` | `openssl rand -base64 32 \| tr -d '\n' \| npx wrangler secret put SESSION_SIGNING_KEY --env <env>` | All sessions end; the frontend gets a 401, starts a new session and retries, so users don't notice |
+| `TURNSTILE_SECRET_KEY` | Dashboard → Turnstile → widget → rotate secret, then `wrangler secret put TURNSTILE_SECRET_KEY --env <env>` | No frontend change |
+| Turnstile site key | New widget only: new site key on Render (rebuild) and new secret on the Worker, at about the same time | New sessions fail while the two are out of step; existing sessions last up to 60 min |
+| `VC_API_KEY` | `wrangler secret put VC_API_KEY --env <env>` | None |
+
+**Invalidate the edge cache everywhere:** bump `CACHE_VERSION` for the env in `wrangler.toml` and deploy (`POST /forecasts/clear` only clears one data center).
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 21 suites, 189 tests |
+| `yarn build` | ✅ |
+| `yarn sam:validate` | ✅ valid |
+| `yarn cf:typecheck` | ✅ |
+| `yarn cf:test` | ✅ 33 passed |
+| `wrangler deploy --dry-run --env staging` / `--env prod` | ✅ 840 KiB (205 KiB gzip) each |
