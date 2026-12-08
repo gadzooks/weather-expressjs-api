@@ -5,9 +5,10 @@ name: Deploy Worker
 #   prod:    manual run of this workflow (type "deploy" to confirm)
 # The Lambda (SAM) workflows are separate and unchanged.
 #
-# Needs repo secrets CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template,
-# limited to this account and the weekendwanderings.com zone) and
-# CLOUDFLARE_ACCOUNT_ID. Worker secrets (VC_API_KEY, TURNSTILE_SECRET_KEY,
+# Needs CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template, limited to
+# this account and the weekendwanderings.com zone) and CLOUDFLARE_ACCOUNT_ID as
+# secrets of the GitHub environments used below: "qa" (staging deploys) and
+# "production" (prod deploys; its required reviewers approve each run). Worker secrets (VC_API_KEY, TURNSTILE_SECRET_KEY,
 # SESSION_SIGNING_KEY) are set once per env with `wrangler secret put` and
 # persist across deploys; CI never sees them.
 
@@ -37,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.inputs.confirm == 'deploy'
     environment:
-      name: ${{ github.event_name == 'workflow_dispatch' && 'worker-prod' || 'worker-staging' }}
+      name: ${{ github.event_name == 'workflow_dispatch' && 'production' || 'qa' }}
       url: ${{ github.event_name == 'workflow_dispatch' && 'https://weather-api.weekendwanderings.com/health' || 'https://staging-weather-api.weekendwanderings.com/health' }}
     env:
       TARGET_ENV: ${{ github.event_name == 'workflow_dispatch' && 'prod' || 'staging' }}

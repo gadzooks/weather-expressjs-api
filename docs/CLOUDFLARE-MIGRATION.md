@@ -568,8 +568,8 @@ Warm body byte-identical to the cold one; 32/32 locations. The probe deploys `AU
 
 **Before the workflow can run (user)**
 1. Create a Cloudflare API token: Dashboard → My Profile → API Tokens → **Edit Cloudflare Workers** template. Limit it to this account and the zone `weekendwanderings.com`.
-2. GitHub repo → Settings → Secrets → Actions: add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (shown by `npx wrangler whoami`).
-3. Optional: protection rules on the GitHub environments `worker-staging` / `worker-prod` (the workflow creates them on first use), e.g. a required reviewer for prod.
+2. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (shown by `npx wrangler whoami`) as secrets of the GitHub environments **`qa`** (used by staging deploys) and **`production`** (used by prod deploys). ✅ Done.
+3. Prod deploys wait for the `production` environment's required reviewer before they run.
 
 ### Runbook
 
