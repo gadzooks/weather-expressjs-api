@@ -12392,6 +12392,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"undici@npm:7.30.2":
+  version: 7.30.2
+  resolution: "undici@npm:7.30.2"
+  checksum: 10c0/806e17f14fb49d2b63be314cf2be68efbe105469118b366d19a3cb6fd6686089220c74c1e8e947e6b337a16ff434c10c3860f3e637db314381c4ce8c071c3daf
+  languageName: node
+  linkType: hard
+
 "undici@npm:^7.12.0, undici@npm:^7.19.0":
   version: 7.30.5
   resolution: "undici@npm:7.30.5"
@@ -12735,6 +12742,8 @@ __metadata:
     "@babel/core": "npm:^7.29.17"
     "@babel/preset-env": "npm:^7.29.17"
     "@babel/preset-typescript": "npm:^7.29.17"
+    "@cloudflare/vitest-plugin": "npm:^1.10.3"
+    "@cloudflare/workers-types": "npm:^5.20261203.1"
     "@types/body-parser": "npm:^1.19.6"
     "@types/compression": "npm:^1.8.1"
     "@types/cookie-parser": "npm:^1.4.10"
@@ -13051,22 +13060,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ws@npm:8.23.1":
-  version: 8.23.1
-  resolution: "ws@npm:8.23.1"
-  peerDependencies:
-    bufferutil: ^4.0.1
-    utf-8-validate: ">=5.0.2"
-  peerDependenciesMeta:
-    bufferutil:
-      optional: true
-    utf-8-validate:
-      optional: true
-  checksum: 10c0/32af99bf5f81d55a76446de997d4335e4a2597f2d70ed6e1955fad2df397f48ed076ccc26595980890b71da68e72bfa87f7a99f7a8d2e8f65f2a998ea32b8c68
-  languageName: node
-  linkType: hard
-
-"ws@npm:^8.18.3":
+"ws@npm:8.23.1, ws@npm:^8.18.3":
   version: 8.23.1
   resolution: "ws@npm:8.23.1"
   peerDependencies:
