@@ -139,3 +139,6 @@ samconfig.toml.bak
 
 # Generated git properties for actuator
 git.properties
+# Cloudflare Workers (wrangler)
+.wrangler/
+.dev.vars

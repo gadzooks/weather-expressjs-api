@@ -36,6 +36,11 @@
     "sam:deploy": "yarn sam:build && sam deploy --region us-west-1 --config-env prod --parameter-overrides \"EnvironmentType=prod VisualCrossingApiKey=$VC_API_KEY CacheTTLHours=3 AllowedOrigins=https://weather.weekendwanderings.com S3CacheBucket=gadzooks-sam-artifacts\" --no-confirm-changeset --profile claudia --capabilities CAPABILITY_IAM",
     "sam:deploy:qa": "yarn sam:build && sam deploy --region us-west-1 --config-env qa --parameter-overrides \"EnvironmentType=qa VisualCrossingApiKey=$VC_API_KEY CacheTTLHours=12 AllowedOrigins=https://qa-weather-react.onrender.com S3CacheBucket=gadzooks-sam-artifacts\" --no-confirm-changeset --profile claudia --capabilities CAPABILITY_IAM",
     "sam:deploy:dev": "yarn sam:build && sam deploy --region us-west-1 --config-env dev --parameter-overrides \"EnvironmentType=dev VisualCrossingApiKey=$VC_API_KEY CacheTTLHours=24 AllowedOrigins=https://beta-weather-react.onrender.com,https://dev-weather-react.onrender.com,http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173,http://localhost:5174 S3CacheBucket=gadzooks-sam-artifacts\" --no-confirm-changeset --profile claudia --capabilities CAPABILITY_IAM",
+    "cf:dev": "wrangler dev",
+    "cf:typecheck": "tsc --project tsconfig.worker.json",
+    "cf:test": "vitest run",
+    "cf:deploy:staging": "wrangler deploy --env staging",
+    "cf:deploy:prod": "wrangler deploy --env prod",
     "tsc": "tsc",
     "prepare": "husky",
     "audit": "yarn npm audit --severity moderate"
@@ -55,6 +60,7 @@
     "express-actuator": "^1.8.4",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
+    "hono": "^4.13.23",
     "http-errors": "~2.0.1",
     "js-yaml": "^5.5.1",
     "node-cache": "^5.1.2"
@@ -63,6 +69,8 @@
     "@babel/core": "^7.29.17",
     "@babel/preset-env": "^7.29.17",
     "@babel/preset-typescript": "^7.29.17",
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@types/body-parser": "^1.19.6",
     "@types/compression": "^1.8.1",
     "@types/cookie-parser": "^1.4.10",
@@ -99,7 +107,9 @@
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.171.0"
   },
   "resolutions": {
     "braces": "^3.0.3",

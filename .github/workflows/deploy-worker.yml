@@ -1,0 +1,103 @@
+name: Deploy Worker
+
+# Cloudflare Worker deploys (see docs/CLOUDFLARE-MIGRATION.md, M10).
+#   staging: every push to master
+#   prod:    manual run of this workflow (type "deploy" to confirm)
+# The Lambda (SAM) workflows are separate and unchanged.
+#
+# Needs repo secrets CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template,
+# limited to this account and the weekendwanderings.com zone) and
+# CLOUDFLARE_ACCOUNT_ID. Worker secrets (VC_API_KEY, TURNSTILE_SECRET_KEY,
+# SESSION_SIGNING_KEY) are set once per env with `wrangler secret put` and
+# persist across deploys; CI never sees them.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'wrangler.toml'
+      - 'package.json'
+      - 'yarn.lock'
+      - 'tsconfig.worker.json'
+      - 'vitest.config.mts'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy" to deploy the Worker to PRODUCTION'
+        required: true
+
+concurrency:
+  group: deploy-worker-${{ github.event_name == 'workflow_dispatch' && 'prod' || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.inputs.confirm == 'deploy'
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && 'worker-prod' || 'worker-staging' }}
+      url: ${{ github.event_name == 'workflow_dispatch' && 'https://weather-api.weekendwanderings.com/health' || 'https://staging-weather-api.weekendwanderings.com/health' }}
+    env:
+      TARGET_ENV: ${{ github.event_name == 'workflow_dispatch' && 'prod' || 'staging' }}
+      API_HOST: ${{ github.event_name == 'workflow_dispatch' && 'weather-api.weekendwanderings.com' || 'staging-weather-api.weekendwanderings.com' }}
+      WRANGLER_SEND_METRICS: 'false'
+
+    steps:
+      - name: Prod deploys only from master
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
+        run: |
+          echo "Production deploys must run from master (got ${{ github.ref }})"
+          exit 1
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: |
+          sudo rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg
+          corepack enable
+          corepack prepare yarn@4.12.0 --activate
+          yarn install --frozen-lockfile
+
+      - name: Typecheck Worker
+        run: yarn cf:typecheck
+
+      - name: Test Worker
+        run: yarn cf:test
+
+      - name: Deploy to ${{ env.TARGET_ENV }}
+        run: npx wrangler deploy --env "$TARGET_ENV"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          base="https://$API_HOST"
+          # The custom domain can take a few seconds on a first deploy
+          for i in $(seq 1 12); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' "$base/health" || true)
+            [ "$status" = "200" ] && break
+            sleep 5
+          done
+          check() {
+            actual=$(curl -s -o /dev/null -w '%{http_code}' "${@:2}")
+            echo "$actual (expected $1): ${*: -1}"
+            [ "$actual" = "$1" ]
+          }
+          check 200 "$base/health"
+          check 401 "$base/geo"
+          check 401 "$base/forecasts/real"
+          check 204 -X OPTIONS \
+            -H "Origin: https://example.invalid" \
+            -H "Access-Control-Request-Method: GET" "$base/forecasts/real"
+          curl -s "$base/health" | grep -q "\"environment\":\"$TARGET_ENV\""
+          echo "Smoke tests passed for $TARGET_ENV"

@@ -1,0 +1,500 @@
+// Worker integration tests: run inside workerd with the real Cache API and
+// rate-limit bindings from wrangler.toml. Upstream fetches are mocked.
+import {
+  createExecutionContext,
+  env,
+  waitOnExecutionContext
+} from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import app from './app';
+import { issueSession, TURNSTILE_VERIFY_URL } from './auth';
+import { Env } from './env';
+import { regionHash } from './regions';
+import { FORECAST_TIME_ZONE } from './forecastService';
+import { todayIn } from '../api/weather/forecastAssembler';
+
+const TOTAL_LOCATIONS = Object.values(regionHash).reduce(
+  (n, r) => n + r.locations.length,
+  0
+);
+// Visual Crossing dates are local (Pacific), as the cache freshness check expects
+const today = () => todayIn(FORECAST_TIME_ZONE);
+
+let ip = 0;
+// One session token per test (AUTH_MODE is "required" in the top-level
+// wrangler.toml vars, which the tests use)
+let sessionToken = '';
+
+// Each test gets its own client IP so rate limits don't leak between tests,
+// and its own cache version so cache entries don't either. Requests carry the
+// test's session token unless `auth: false` or an Authorization header is set.
+async function request(
+  path: string,
+  init: RequestInit & { auth?: boolean } = {},
+  envOverrides: Record<string, unknown> = {}
+) {
+  const { auth = true, ...requestInit } = init;
+  const headers = new Headers(requestInit.headers);
+  if (!headers.has('CF-Connecting-IP')) {
+    headers.set('CF-Connecting-IP', `10.0.0.${ip}`);
+  }
+  if (auth && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${sessionToken}`);
+  }
+  const ctx = createExecutionContext();
+  const res = await app.request(
+    `https://weather.test${path}`,
+    { ...requestInit, headers },
+    { ...env, CACHE_VERSION: `test-${ip}`, ...envOverrides },
+    ctx
+  );
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+function forecastJson(latitude: number) {
+  return {
+    latitude,
+    days: [
+      {
+        datetime: today(),
+        hours: [{ datetime: '00:00:00' }, { datetime: '01:00:00' }]
+      }
+    ],
+    alerts: []
+  };
+}
+
+// Mocks Visual Crossing; `fail` decides per URL whether to return HTTP 500
+function mockVisualCrossing(fail: (url: string) => boolean = () => false) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (fail(url)) return new Response('boom', { status: 500 });
+    const lat = Number(url.split('/timeline/')[1].split(',')[0]);
+    return Response.json(forecastJson(lat));
+  });
+}
+
+beforeEach(async () => {
+  ip++;
+  sessionToken = (await issueSession(env as Env)).token;
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('basic routes', () => {
+  it('GET /health', async () => {
+    const res = await request('/health');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      status: 'UP',
+      runtime: 'cloudflare-workers'
+    });
+  });
+
+  it('GET /geo and /geo/:regionId', async () => {
+    const all = (await (await request('/geo')).json()) as object;
+    expect(Object.keys(all)).toEqual(Object.keys(regionHash));
+
+    const one = await (await request('/geo/cities')).json();
+    expect(Object.keys(one as object)).toEqual(['cities']);
+  });
+});
+
+describe('GET /forecasts/real', () => {
+  it('builds every location once, then serves from the edge cache', async () => {
+    const fetchSpy = mockVisualCrossing();
+
+    const first = await request('/forecasts/real');
+    expect(first.status).toBe(200);
+    const body = (await first.json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(body.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+    expect(first.headers.get('Cache-Control')).toBe('private, max-age=3600');
+
+    const second = await request('/forecasts/real');
+    expect(await second.json()).toEqual(body);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS); // no new calls
+  });
+
+  it('serves a warm hit straight from the cache, even on Pacific evenings', async () => {
+    const fetchSpy = mockVisualCrossing();
+    const first = await (await request('/forecasts/real')).text();
+    const second = await (await request('/forecasts/real')).text();
+    expect(second).toBe(first); // byte-identical: streamed, not re-serialized
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+  });
+
+  it('rebuilds when the cached body is from a previous day', async () => {
+    const fetchSpy = mockVisualCrossing();
+    // An entry as forecastService stores it, but dated yesterday
+    const yesterday = todayIn(
+      FORECAST_TIME_ZONE,
+      new Date(Date.now() - 86400_000)
+    );
+    await caches.default.put(
+      new Request(
+        `https://weather.test/__cache/test-${ip}/forecasts-real-body`
+      ),
+      new Response('{"data":"stale"}', {
+        headers: {
+          'Cache-Control': 'public, max-age=3600',
+          'X-Forecast-First-Date': yesterday
+        }
+      })
+    );
+
+    const res = await request('/forecasts/real');
+    const body = (await res.json()) as {
+      data: { dates: string[]; locations: { allIds: string[] } };
+    };
+    expect(body.data.dates[0]).toBe(today());
+    expect(body.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+  });
+
+  it('ignores an entry without a first-date header (old format)', async () => {
+    const fetchSpy = mockVisualCrossing();
+    await caches.default.put(
+      new Request(
+        `https://weather.test/__cache/test-${ip}/forecasts-real-body`
+      ),
+      new Response('{"dates":[]}', {
+        headers: { 'Cache-Control': 'public, max-age=3600' }
+      })
+    );
+    const body = (await (await request('/forecasts/real')).json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(body.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+  });
+
+  it('stays within the Workers Free subrequest limit (50) on a cold build', async () => {
+    const fetchSpy = mockVisualCrossing();
+    const match = vi.spyOn(caches.default, 'match');
+    const put = vi.spyOn(caches.default, 'put');
+
+    await request('/forecasts/real');
+    const subrequests =
+      fetchSpy.mock.calls.length +
+      match.mock.calls.length +
+      put.mock.calls.length;
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+    expect(match).toHaveBeenCalledTimes(2); // whole response + partial build
+    expect(put).toHaveBeenCalledTimes(1); // whole response
+    expect(subrequests).toBeLessThanOrEqual(50);
+  });
+
+  it('does not cache a partial response; retries only failed locations', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const seattle = regionHash.cities.locations[0];
+    let failSeattle = true;
+    const fetchSpy = mockVisualCrossing(
+      (url) => failSeattle && url.includes(`/${seattle.latitude},`)
+    );
+
+    const first = (await (await request('/forecasts/real')).json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(first.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS - 1);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+
+    failSeattle = false;
+    const second = (await (await request('/forecasts/real')).json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(second.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    // Only Seattle was fetched again; the rest came from the partial-build entry
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS + 1);
+  });
+
+  it('returns an empty response and caches nothing when upstream is down', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchSpy = mockVisualCrossing(() => true);
+
+    for (let i = 1; i <= 2; i++) {
+      const res = await request('/forecasts/real');
+      const body = (await res.json()) as {
+        data: { locations: { allIds: string[] } };
+      };
+      expect(res.status).toBe(200);
+      expect(body.data.locations.allIds).toEqual([]);
+      // Nothing cached: every request retries every location
+      expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS * i);
+    }
+  });
+});
+
+describe('GET /forecasts/location/:name/real', () => {
+  it('reports cached=false then cached=true', async () => {
+    const fetchSpy = mockVisualCrossing();
+    const first = (await (
+      await request('/forecasts/location/seattle/real')
+    ).json()) as { data: { metadata: { cached: boolean } } };
+    const second = (await (
+      await request('/forecasts/location/seattle/real')
+    ).json()) as { data: { metadata: { cached: boolean; expiresAt: number } } };
+
+    expect(first.data.metadata.cached).toBe(false);
+    expect(second.data.metadata.cached).toBe(true);
+    expect(second.data.metadata.expiresAt).toBeGreaterThan(Date.now());
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('404s for unknown locations', async () => {
+    const res = await request('/forecasts/location/nowhere/real');
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /forecasts/hourly/real', () => {
+  it('returns hours for the requested location', async () => {
+    mockVisualCrossing();
+    const res = await request(
+      `/forecasts/hourly/real?location=seattle&startDate=${today()}`
+    );
+    const body = (await res.json()) as {
+      data: { totalHours: number; location: { name: string } };
+    };
+    expect(res.status).toBe(200);
+    expect(body.data.location.name).toBe('seattle');
+    expect(body.data.totalHours).toBe(2);
+  });
+
+  it('validates parameters', async () => {
+    expect((await request('/forecasts/hourly/real')).status).toBe(400);
+    expect(
+      (await request('/forecasts/hourly/real?location=nowhere')).status
+    ).toBe(404);
+    expect(
+      (await request('/forecasts/hourly/real?location=seattle&startDate=x'))
+        .status
+    ).toBe(400);
+  });
+});
+
+describe('POST /forecasts/clear', () => {
+  it('clears cached entries in the local data center', async () => {
+    const fetchSpy = mockVisualCrossing();
+    await request('/forecasts/location/seattle/real');
+
+    const res = await request('/forecasts/clear', { method: 'POST' });
+    const body = (await res.json()) as { stats: { keysCleared: number } };
+    expect(body.stats.keysCleared).toBe(1);
+
+    await request('/forecasts/location/seattle/real');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('GET /api/wta/reports', () => {
+  it('requires region', async () => {
+    expect((await request('/api/wta/reports')).status).toBe(400);
+  });
+
+  it('caches trip reports', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('<html></html>'));
+    for (let i = 0; i < 2; i++) {
+      const res = await request('/api/wta/reports?region=abc');
+      expect(res.status).toBe(200);
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('middleware', () => {
+  it('sets CORS headers only for allowed origins', async () => {
+    const allowed = await request('/health', {
+      headers: { Origin: 'http://localhost:5173' }
+    });
+    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe(
+      'http://localhost:5173'
+    );
+
+    const denied = await request('/health', {
+      headers: { Origin: 'https://evil.example' }
+    });
+    expect(denied.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+
+  it('sets security headers', async () => {
+    const res = await request('/health');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('Strict-Transport-Security')).toBeTruthy();
+  });
+
+  it('rate limits /forecasts per session', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      statuses.push((await request('/forecasts/hourly/real')).status);
+    }
+    expect(statuses.slice(0, 20).every((s) => s === 400)).toBe(true);
+    expect(statuses[20]).toBe(429);
+
+    // A different session from the same IP has its own forecast budget
+    const other = (await issueSession(env as Env)).token;
+    const res = await request('/forecasts/hourly/real', {
+      headers: { Authorization: `Bearer ${other}` }
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('answers CORS preflight for POST /auth/session', async () => {
+    const res = await request('/auth/session', {
+      method: 'OPTIONS',
+      auth: false,
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type'
+      }
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('Access-Control-Allow-Methods')).toContain('POST');
+
+    // Preflights on protected routes are answered before the session check
+    const forecast = await request('/forecasts/real', {
+      method: 'OPTIONS',
+      auth: false,
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'Authorization'
+      }
+    });
+    expect(forecast.status).toBe(204);
+  });
+});
+
+describe('session auth', () => {
+  const protectedPaths = [
+    '/geo',
+    '/geo/cities',
+    '/forecasts/real',
+    '/forecasts/location/seattle/real',
+    '/api/wta/reports?region=abc'
+  ];
+
+  // Mocks Turnstile siteverify with the given result
+  function mockSiteverify(result: object, status = 200) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      expect(url).toBe(TURNSTILE_VERIFY_URL);
+      return Response.json(result, { status });
+    });
+  }
+
+  const postSession = (body: unknown) =>
+    request('/auth/session', {
+      method: 'POST',
+      auth: false,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+  it.each(protectedPaths)('401s without a token: %s', async (path) => {
+    const res = await request(path, { auth: false });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: 'unauthorized' });
+  });
+
+  it('keeps / and /health open', async () => {
+    expect((await request('/', { auth: false })).status).toBe(200);
+    expect((await request('/health', { auth: false })).status).toBe(200);
+  });
+
+  it('rejects tampered, foreign-key, expired and malformed tokens', async () => {
+    const [payload, signature] = sessionToken.split('.');
+    const forged = btoa(JSON.stringify({ sid: 'x', exp: 9999999999 }))
+      .replace(/=+$/, '')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_');
+    const otherKey = (
+      await issueSession({ ...(env as Env), SESSION_SIGNING_KEY: 'other' })
+    ).token;
+    const expired = (await issueSession(env as Env, Date.now() - 2 * 3600_000))
+      .token;
+
+    for (const token of [
+      `${forged}.${signature}`,
+      `${payload}.${signature.slice(0, -2)}AA`,
+      otherKey,
+      expired,
+      'garbage',
+      `${payload}.`
+    ]) {
+      const res = await request('/geo', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      expect(res.status, token).toBe(401);
+    }
+  });
+
+  it('accepts a valid token', async () => {
+    expect((await request('/geo')).status).toBe(200);
+  });
+
+  it('is skipped when AUTH_MODE is off', async () => {
+    const res = await request('/geo', { auth: false }, { AUTH_MODE: 'off' });
+    expect(res.status).toBe(200);
+  });
+
+  it('POST /auth/session issues a working token for a solved challenge', async () => {
+    const fetchSpy = mockSiteverify({ success: true, hostname: 'localhost' });
+    const res = await postSession({ turnstileToken: 'challenge-ok' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const { token, expiresAt } = (await res.json()) as {
+      token: string;
+      expiresAt: number;
+    };
+    expect(expiresAt).toBeGreaterThan(Date.now() + 59 * 60_000);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    fetchSpy.mockRestore();
+    const geo = await request('/geo', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    expect(geo.status).toBe(200);
+  });
+
+  it('POST /auth/session rejects failed challenges and foreign hostnames', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockSiteverify({
+      success: false,
+      'error-codes': ['invalid-input-response']
+    });
+    expect((await postSession({ turnstileToken: 'bad' })).status).toBe(403);
+
+    vi.restoreAllMocks();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockSiteverify({ success: true, hostname: 'evil.example' });
+    expect((await postSession({ turnstileToken: 'ok' })).status).toBe(403);
+  });
+
+  it('POST /auth/session requires a turnstileToken', async () => {
+    expect((await postSession({})).status).toBe(400);
+    expect((await postSession('not json')).status).toBe(400);
+  });
+
+  it('rate limits POST /auth/session per IP', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push((await postSession({})).status);
+    }
+    expect(statuses.slice(0, 10).every((s) => s === 400)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+});

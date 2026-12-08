@@ -53,7 +53,10 @@ export default tseslint.config(
 
   // Override for visual_crossing.ts
   {
-    files: ['src/api/weather/visual_crossing.ts'],
+    files: [
+      'src/api/weather/visual_crossing.ts',
+      'src/api/weather/visualCrossingClient.ts'
+    ],
     rules: {
       'no-secrets/no-secrets': 'off',
     },

@@ -3,6 +3,7 @@ import {
   GetObjectCommand,
   PutObjectCommand
 } from '@aws-sdk/client-s3';
+import { ResponseCache } from './cache/responseCache';
 
 const s3Client = new S3Client({
   region: process.env.AWS_REGION || 'us-west-1'
@@ -107,3 +108,11 @@ export async function setCachedData<T>(
 export function getCacheKeyPath(key: string): string {
   return `s3://${BUCKET}/${CACHE_PREFIX}${key}.json`;
 }
+
+/**
+ * S3-backed ResponseCache used by the Lambda routes.
+ */
+export const s3ResponseCache: ResponseCache = {
+  get: getCachedData,
+  set: setCachedData
+};

@@ -8,64 +8,39 @@ import {
   getHourlyForecastForLocation,
   getForecastForLocation
 } from '../api/weather/weather_service';
-import { RegionHash, Region } from '../interfaces/geo/Region';
-import { Location } from '../interfaces/geo/Location';
+import { RegionHash } from '../interfaces/geo/Region';
 import { loadRegions } from '../utils/forecast/configParser';
+import {
+  findLocationByName,
+  findRegionForLocation
+} from '../utils/forecast/locationLookup';
+import {
+  locationNotFound,
+  validateHourlyRequest
+} from '../utils/forecast/requestValidation';
 import * as forecastCacheService from '../utils/cache/forecastCacheService';
 import * as s3CacheService from '../services/s3CacheService';
+import { getOrBuildForecastResponse } from '../services/cache/responseCache';
 import { HourlyForecastResponse } from '../interfaces/forecast/HourlyForecastResponse';
 import { LocationForecastResponse } from '../interfaces/forecast/LocationForecastResponse';
-import { ForecastResponse } from '../interfaces/forecast/ForecastResponse';
 import { serializeWithoutNulls } from '../utils/response/jsonSerializer';
 const router = Router();
 
 const regionHash: RegionHash = loadRegions();
 
-/**
- * Check if cached forecast data starts from today's date.
- * Visual Crossing returns forecasts starting from today, so cached data
- * with yesterday's dates should be treated as stale.
- */
-function isForecastCurrent(forecast: ForecastResponse): boolean {
-  if (!forecast.dates || forecast.dates.length === 0) {
-    return false;
-  }
-
-  const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-  const firstDate = forecast.dates[0];
-
-  if (firstDate !== today) {
-    console.log(
-      `Cached forecast is stale: first date is ${firstDate}, expected ${today}`
-    );
-    return false;
-  }
-
-  return true;
-}
-
 // FIXME: add tests for these endpoints!
 
 router.get('/mock', async function (req, res) {
   try {
-    const cacheKey = 'forecasts-mock';
-
-    // Try S3 cache first (persistent, survives Lambda restarts)
-    let result = await s3CacheService.getCachedData<ForecastResponse>(cacheKey);
-
-    // Treat cache as miss if dates are stale (don't start from today)
-    if (!result || !isForecastCurrent(result)) {
-      // S3 cache miss or stale - fetch from API (uses in-memory cache per location)
-      result = await getForecastForAllRegions(
-        regionHash,
-        mockVisualCrossingForecast,
-        'mock'
-      );
-
-      // Store in S3 for next time
-      const ttlHours = parseInt(process.env.CACHE_TTL_HOURS || '3');
-      await s3CacheService.setCachedData(cacheKey, result, ttlHours);
-    }
+    // S3 cache (persistent, survives Lambda restarts); on miss or stale,
+    // fetch from API (uses in-memory cache per location)
+    const result = await getOrBuildForecastResponse(
+      s3CacheService.s3ResponseCache,
+      'forecasts-mock',
+      parseInt(process.env.CACHE_TTL_HOURS || '3'),
+      () =>
+        getForecastForAllRegions(regionHash, mockVisualCrossingForecast, 'mock')
+    );
 
     res.set({
       'Cache-Control': 'public, max-age=3600, s-maxage=3600',
@@ -84,24 +59,19 @@ router.get('/mock', async function (req, res) {
 
 router.get('/real', async function (req, res) {
   try {
-    const cacheKey = 'forecasts-real';
-
-    // Try S3 cache first (persistent, survives Lambda restarts)
-    let result = await s3CacheService.getCachedData<ForecastResponse>(cacheKey);
-
-    // Treat cache as miss if dates are stale (don't start from today)
-    if (!result || !isForecastCurrent(result)) {
-      // S3 cache miss or stale - fetch from API (uses in-memory cache per location)
-      result = await getForecastForAllRegions(
-        regionHash,
-        VisualCrossingApi.getForecast,
-        'real'
-      );
-
-      // Store in S3 for next time
-      const ttlHours = parseInt(process.env.CACHE_TTL_HOURS || '3');
-      await s3CacheService.setCachedData(cacheKey, result, ttlHours);
-    }
+    // S3 cache (persistent, survives Lambda restarts); on miss or stale,
+    // fetch from API (uses in-memory cache per location)
+    const result = await getOrBuildForecastResponse(
+      s3CacheService.s3ResponseCache,
+      'forecasts-real',
+      parseInt(process.env.CACHE_TTL_HOURS || '3'),
+      () =>
+        getForecastForAllRegions(
+          regionHash,
+          VisualCrossingApi.getForecast,
+          'real'
+        )
+    );
 
     res.set({
       'Cache-Control': 'public, max-age=3600, s-maxage=3600',
@@ -155,93 +125,19 @@ router.post('/clear', function (req, res) {
   }
 });
 
-// FIXME: duplicate code with /geo/locations.ts?
-// Helper function to find location by name
-function findLocationByName(
-  regionHash: RegionHash,
-  locationName: string
-): Location | null {
-  for (const regionKey in regionHash) {
-    // eslint-disable-next-line security/detect-object-injection
-    const region = regionHash[regionKey];
-    const location = region.locations.find((loc) => loc.name === locationName);
-    if (location) return location;
-  }
-  return null;
-}
-
-// FIXME: move to utils/dateUtils.ts?
-// Helper function to validate ISO date format
-function isValidISODate(dateString: string): boolean {
-  const regex = /^\d{4}-\d{2}-\d{2}$/;
-  if (!regex.test(dateString)) return false;
-  const date = new Date(dateString);
-  return date instanceof Date && !isNaN(date.getTime());
-}
-
-// Helper to get all location names for error messages
-function getAllLocationNames(regionHash: RegionHash): string[] {
-  const names: string[] = [];
-  for (const regionKey in regionHash) {
-    // eslint-disable-next-line security/detect-object-injection
-    const region = regionHash[regionKey];
-    region.locations.forEach((loc) => names.push(loc.name));
-  }
-  return names.sort();
-}
-
 // GET /hourly/mock - Hourly forecast for a single location (mock data)
 router.get('/hourly/mock', async function (req, res) {
   try {
-    // Validate required location parameter
-    const locationName = req.query.location as string;
-    if (!locationName) {
-      return res.status(400).json({
-        error: 'Missing required parameter: location',
-        message: 'Please provide a location name (e.g., ?location=san_juan)',
-        example: '/forecasts/hourly/mock?location=san_juan'
-      });
+    const validated = validateHourlyRequest(
+      regionHash,
+      req.query,
+      '/forecasts/hourly/mock'
+    );
+    if (!validated.ok) {
+      return res.status(validated.status).json(validated.body);
     }
+    const { location, startDate, endDate } = validated;
 
-    // Find location in config
-    const location = findLocationByName(regionHash, locationName);
-    if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
-    }
-
-    // Validate optional date parameters
-    const startDate = req.query.startDate as string | undefined;
-    const endDate = req.query.endDate as string | undefined;
-
-    if (startDate && !isValidISODate(startDate)) {
-      return res.status(400).json({
-        error: 'Invalid startDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?startDate=2026-01-11'
-      });
-    }
-
-    if (endDate && !isValidISODate(endDate)) {
-      return res.status(400).json({
-        error: 'Invalid endDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?endDate=2026-01-13'
-      });
-    }
-
-    if (startDate && endDate && startDate > endDate) {
-      return res.status(400).json({
-        error: 'Invalid date range',
-        message: 'startDate must be before or equal to endDate'
-      });
-    }
-
-    // FIXME: generate mock data dynamically based on date range
-    // Fetch hourly forecast from daily cache
     const result: HourlyForecastResponse = await getHourlyForecastForLocation(
       location,
       mockVisualCrossingForecast,
@@ -268,51 +164,16 @@ router.get('/hourly/mock', async function (req, res) {
 
 // GET /hourly/real - Hourly forecast for a single location (real API)
 router.get('/hourly/real', async function (req, res) {
-  // FIXME: refactor duplicate code with /hourly/mock
   try {
-    const locationName = req.query.location as string;
-    if (!locationName) {
-      return res.status(400).json({
-        error: 'Missing required parameter: location',
-        message: 'Please provide a location name (e.g., ?location=san_juan)',
-        example: '/forecasts/hourly/real?location=san_juan'
-      });
+    const validated = validateHourlyRequest(
+      regionHash,
+      req.query,
+      '/forecasts/hourly/real'
+    );
+    if (!validated.ok) {
+      return res.status(validated.status).json(validated.body);
     }
-
-    const location = findLocationByName(regionHash, locationName);
-    if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
-    }
-
-    const startDate = req.query.startDate as string | undefined;
-    const endDate = req.query.endDate as string | undefined;
-
-    if (startDate && !isValidISODate(startDate)) {
-      return res.status(400).json({
-        error: 'Invalid startDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?startDate=2026-01-11'
-      });
-    }
-
-    if (endDate && !isValidISODate(endDate)) {
-      return res.status(400).json({
-        error: 'Invalid endDate format',
-        message: 'Date must be in ISO format (YYYY-MM-DD)',
-        example: '?endDate=2026-01-13'
-      });
-    }
-
-    if (startDate && endDate && startDate > endDate) {
-      return res.status(400).json({
-        error: 'Invalid date range',
-        message: 'startDate must be before or equal to endDate'
-      });
-    }
+    const { location, startDate, endDate } = validated;
 
     const result: HourlyForecastResponse = await getHourlyForecastForLocation(
       location,
@@ -346,23 +207,12 @@ router.get('/location/:locationName/mock', async function (req, res) {
     // Find location in config
     const location = findLocationByName(regionHash, locationName);
     if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
+      const notFound = locationNotFound(regionHash, locationName);
+      return res.status(notFound.status).json(notFound.body);
     }
 
     // Find region for this location
-    let region: Region | null = null;
-    for (const regionKey in regionHash) {
-      // eslint-disable-next-line security/detect-object-injection
-      const r = regionHash[regionKey];
-      if (r.locations.some((loc) => loc.name === locationName)) {
-        region = r;
-        break;
-      }
-    }
+    const region = findRegionForLocation(regionHash, locationName);
 
     if (!region) {
       return res.status(500).json({
@@ -404,23 +254,12 @@ router.get('/location/:locationName/real', async function (req, res) {
     // Find location in config
     const location = findLocationByName(regionHash, locationName);
     if (!location) {
-      return res.status(404).json({
-        error: 'Location not found',
-        message: `Location '${locationName}' does not exist in configuration`,
-        availableLocations: getAllLocationNames(regionHash)
-      });
+      const notFound = locationNotFound(regionHash, locationName);
+      return res.status(notFound.status).json(notFound.body);
     }
 
     // Find region for this location
-    let region: Region | null = null;
-    for (const regionKey in regionHash) {
-      // eslint-disable-next-line security/detect-object-injection
-      const r = regionHash[regionKey];
-      if (r.locations.some((loc) => loc.name === locationName)) {
-        region = r;
-        break;
-      }
-    }
+    const region = findRegionForLocation(regionHash, locationName);
 
     if (!region) {
       return res.status(500).json({
