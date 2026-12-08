@@ -20,6 +20,18 @@ export interface EdgeCacheOptions {
 
 export interface EdgeResponseCache extends ResponseCache {
   delete(key: string): Promise<boolean>;
+  /**
+   * The stored Response as is (no JSON parsing), so a large body can be
+   * streamed straight to the client.
+   */
+  getRaw(key: string): Promise<Response | null>;
+  /** Stores an already-serialized body with extra headers. */
+  setRaw(
+    key: string,
+    body: string,
+    ttlHours: number,
+    headers?: Record<string, string>
+  ): void;
 }
 
 export function createEdgeResponseCache(
@@ -32,6 +44,28 @@ export function createEdgeResponseCache(
     new Request(
       `${origin}/__cache/${encodeURIComponent(version)}/${encodeURIComponent(key)}`
     );
+
+  function setRaw(
+    key: string,
+    body: string,
+    ttlHours: number,
+    headers: Record<string, string> = {}
+  ): void {
+    const response = new Response(body, {
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': `public, max-age=${Math.round(ttlHours * 3600)}`
+      }
+    });
+    waitUntil(
+      cache
+        .put(keyFor(key), response)
+        .catch((error) =>
+          console.error(`Edge cache write error for ${key}:`, error)
+        )
+    );
+  }
 
   return {
     async get<T>(key: string): Promise<T | null> {
@@ -50,20 +84,21 @@ export function createEdgeResponseCache(
     },
 
     async set<T>(key: string, data: T, ttlHours: number): Promise<void> {
-      const response = new Response(JSON.stringify(data), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': `public, max-age=${Math.round(ttlHours * 3600)}`
-        }
-      });
-      waitUntil(
-        cache
-          .put(keyFor(key), response)
-          .catch((error) =>
-            console.error(`Edge cache write error for ${key}:`, error)
-          )
-      );
+      setRaw(key, JSON.stringify(data), ttlHours);
     },
+
+    async getRaw(key: string): Promise<Response | null> {
+      try {
+        const hit = await cache.match(keyFor(key));
+        console.log(`Edge cache ${hit ? 'hit' : 'miss'}: ${key}`);
+        return hit ?? null;
+      } catch (error) {
+        console.error(`Edge cache read error for ${key}:`, error);
+        return null;
+      }
+    },
+
+    setRaw,
 
     delete(key: string): Promise<boolean> {
       return cache.delete(keyFor(key));

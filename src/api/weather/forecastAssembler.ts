@@ -72,12 +72,37 @@ export async function buildForecastForAllRegions(
  * with yesterday's dates should be treated as stale.
  */
 export function isForecastCurrent(forecast: ForecastResponse): boolean {
-  if (!forecast.dates || forecast.dates.length === 0) {
+  return isFirstDateCurrent(forecast.dates?.[0]);
+}
+
+/** Today's date (YYYY-MM-DD) in the given IANA time zone. */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
+  // en-CA formats dates as YYYY-MM-DD
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(now);
+}
+
+/**
+ * Same check from just the first forecast date (YYYY-MM-DD), for callers that
+ * keep the date beside a serialized response instead of parsing it.
+ *
+ * @param timeZone the zone "today" is computed in. Visual Crossing dates are
+ *   local to each location, so pass the locations' zone; the default 'UTC'
+ *   keeps the original behavior (treats Pacific evenings as stale).
+ */
+export function isFirstDateCurrent(
+  firstDate: string | null | undefined,
+  timeZone: string = 'UTC'
+) {
+  if (!firstDate) {
     return false;
   }
 
-  const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-  const firstDate = forecast.dates[0];
+  const today = todayIn(timeZone);
 
   if (firstDate !== today) {
     console.log(

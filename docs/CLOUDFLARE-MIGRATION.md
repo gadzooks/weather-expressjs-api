@@ -45,6 +45,7 @@ These run before every milestone commit:
 | M6 | Deploy to dev (custom domain) + fit Workers Free | ✅ Done |
 | M7 | Session auth on the Worker (Turnstile + signed session token) | ✅ Done |
 | M8 | Frontend (weather-react): Turnstile session + shared API client | ✅ Done (local branch, not pushed) |
+| M9 | Warm-path CPU (stream the cached body) + Pacific-date freshness | ✅ Done |
 
 Out of scope: cutover and removal of the SAM files.
 
@@ -194,7 +195,7 @@ Also verified: hourly date filtering (48 hours for 2 days), the 400/404 validati
 | `wrangler deploy --dry-run --env dev` | ✅ 190.3 KiB (43.2 KiB gzip) |
 
 **Follow-ups (existing Lambda issues found while testing; not changed, because Lambda must stay as it is)**
-1. **`isForecastCurrent` compares against the UTC date.** Visual Crossing's first date is the location's local (Pacific) date, so from about 4–5 pm Pacific until midnight every cached whole response counts as stale and is rebuilt. Both runtimes are affected (cheap rebuilds from the per-location cache, but the S3/edge whole-response layer is bypassed). Fix: compare against the forecast's own timezone (`tzoffset`) or allow "yesterday UTC".
+1. **`isForecastCurrent` compares against the UTC date.** *(Fixed for the Worker in M9; Lambda unchanged.)* Visual Crossing's first date is the location's local (Pacific) date, so from about 4–5 pm Pacific until midnight every cached whole response counts as stale and is rebuilt. Both runtimes are affected (cheap rebuilds from the per-location cache, but the S3/edge whole-response layer is bypassed). Fix: compare against the forecast's own timezone (`tzoffset`) or allow "yesterday UTC".
 2. **Lambda's 1 s Visual Crossing timeout** can drop locations on a cold build, and the S3 layer then **caches the partial response** for the full TTL. Fix: raise the timeout and pass a `shouldCache` guard as the Worker does.
 
 ---
@@ -344,7 +345,7 @@ Requests blocked by Cloudflare's DDoS protection or a zone WAF rule never reach 
 | `wrangler deploy --dry-run --env dev` | ✅ 833 KiB (203 KiB gzip) |
 
 **Follow-ups**
-1. **CPU time on Free.** Tail logs show ~100–126 ms CPU for both cold and warm `/forecasts/real` (the warm path parses and re-serializes the 5.1 MB cached response). Requests succeed today, but Free's nominal limit is 10 ms. Possible fix: on a warm hit, stream the cached body directly (store the first forecast date in a header for the freshness check), which takes CPU near zero. A cold build still parses 32 upstream payloads.
+1. ~~**CPU time on Free.**~~ Fixed in M9. Tail logs showed ~100–126 ms CPU for both cold and warm `/forecasts/real` (the warm path parses and re-serializes the 5.1 MB cached response). Requests succeed today, but Free's nominal limit is 10 ms. Possible fix: on a warm hit, stream the cached body directly (store the first forecast date in a header for the freshness check), which takes CPU near zero. A cold build still parses 32 upstream payloads.
 2. qa/prod custom domains (`qa-weather-api…`, `weather-api…`) are added when those envs are deployed.
 
 ---
@@ -479,3 +480,45 @@ Not applied: the wrangler token has `zone (read)` only, and the expression was n
 1. **Rollout (needs a decision):** point the dev frontend at the Worker, i.e. set `VITE_WEATHER_API` and `VITE_TURNSTILE_SITE_KEY` on the Render dev service, then push and merge `feature/turnstile-session`. The branch is safe to merge before that: without the site key it behaves as today.
 2. Production widget/hostnames for qa/prod, then `AUTH_MODE = "required"` there.
 3. Unrelated, seen while testing: `/location/seattle` shows "Location not found" because slugs come from the description (`seattle-city`).
+
+---
+
+## M9: Warm-path CPU + Pacific-date freshness
+
+**Goal:** fit warm `/forecasts/real` requests within Workers Free's 10 ms CPU budget (M6 follow-up 1).
+
+**Changes**
+| File | Change |
+|---|---|
+| `src/worker/forecastService.ts` | The whole response is cached as the **final serialized body** (`{"data": …}`, no nulls) under `forecasts-real-body`, with its first forecast date in an `X-Forecast-First-Date` header. A current hit returns the cached stream as is, with no parse or re-serialize. `getAllRegions()` → `getAllRegionsBody()` |
+| `src/worker/edgeCache.ts` | `getRaw()` (the stored `Response`) and `setRaw()` (serialized body + extra headers); `set()` uses `setRaw()` |
+| `src/worker/routes/forecasts.ts` | `/forecasts/real` sends the body directly; response headers shared in `RESPONSE_HEADERS` |
+| `src/api/weather/forecastAssembler.ts` | New `todayIn(timeZone)` and `isFirstDateCurrent(firstDate, timeZone = 'UTC')`; `isForecastCurrent` delegates to it (Lambda keeps UTC) |
+| Tests | Worker: warm hit is byte-identical; previous-day and headerless (old-format) entries are rebuilt; mock dates use the Pacific date. Jest: `todayIn` / `isFirstDateCurrent` |
+
+**Bug found and fixed: UTC vs Pacific date (M3 follow-up 1)**
+- Visual Crossing's first date is each location's local (Pacific) date; the freshness check compared it with the **UTC** date. From ~4 pm Pacific to midnight every cached whole response counted as stale.
+- **M6 had made this much worse.** Before, a stale rebuild reused the per-location entries. After M6, a full rebuild only reuses the partial-build entry, which is written only for incomplete builds. So every request in that window re-fetched all 32 locations: the probe at 4:01 pm Pacific showed **128 Visual Crossing calls for 4 requests**.
+- The Worker now compares with today in `America/Los_Angeles` (`FORECAST_TIME_ZONE`; all locations are in Washington).
+
+**Live probe (dev, fresh `CACHE_VERSION`, at ~4 pm Pacific / after midnight UTC)**
+| Request | CPU | Wall | Visual Crossing calls |
+|---|---|---|---|
+| Before: warm × 3 | 107–146 ms | 3.1–4.0 s | 32 each (rebuilt every time) |
+| After: cold | 90 ms | 2.6 s | 32 |
+| After: warm × 3 | **2–6 ms** | 0.7–0.8 s (5.1 MB download) | **0** |
+
+Warm body byte-identical to the cold one; 32/32 locations. The probe deploys `AUTH_MODE=off` for about a minute (no way to mint a session from the CLI); dev was restored to `required` and verified with 401s.
+
+**Remaining CPU note:** a cold build (≈90 ms) is still above the nominal 10 ms. It happens once per TTL per data center and succeeded every time. If Cloudflare starts enforcing it on cold builds, the options are Workers Paid or splitting the build across requests.
+
+**Checks**
+| Check | Result |
+|---|---|
+| `yarn lint` | ✅ clean |
+| `yarn test` | ✅ 21 suites, 189 tests |
+| `yarn build` | ✅ |
+| `yarn sam:validate` | ✅ valid |
+| `yarn cf:typecheck` | ✅ |
+| `yarn cf:test` | ✅ 33 passed |
+| `wrangler deploy --dry-run --env dev` | ✅ 839 KiB (205 KiB gzip) |

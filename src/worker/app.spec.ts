@@ -10,12 +10,15 @@ import app from './app';
 import { issueSession, TURNSTILE_VERIFY_URL } from './auth';
 import { Env } from './env';
 import { regionHash } from './regions';
+import { FORECAST_TIME_ZONE } from './forecastService';
+import { todayIn } from '../api/weather/forecastAssembler';
 
 const TOTAL_LOCATIONS = Object.values(regionHash).reduce(
   (n, r) => n + r.locations.length,
   0
 );
-const today = () => new Date().toISOString().split('T')[0];
+// Visual Crossing dates are local (Pacific), as the cache freshness check expects
+const today = () => todayIn(FORECAST_TIME_ZONE);
 
 let ip = 0;
 // One session token per test (AUTH_MODE is "required" in the top-level
@@ -117,6 +120,59 @@ describe('GET /forecasts/real', () => {
     const second = await request('/forecasts/real');
     expect(await second.json()).toEqual(body);
     expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS); // no new calls
+  });
+
+  it('serves a warm hit straight from the cache, even on Pacific evenings', async () => {
+    const fetchSpy = mockVisualCrossing();
+    const first = await (await request('/forecasts/real')).text();
+    const second = await (await request('/forecasts/real')).text();
+    expect(second).toBe(first); // byte-identical: streamed, not re-serialized
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+  });
+
+  it('rebuilds when the cached body is from a previous day', async () => {
+    const fetchSpy = mockVisualCrossing();
+    // An entry as forecastService stores it, but dated yesterday
+    const yesterday = todayIn(
+      FORECAST_TIME_ZONE,
+      new Date(Date.now() - 86400_000)
+    );
+    await caches.default.put(
+      new Request(
+        `https://weather.test/__cache/test-${ip}/forecasts-real-body`
+      ),
+      new Response('{"data":"stale"}', {
+        headers: {
+          'Cache-Control': 'public, max-age=3600',
+          'X-Forecast-First-Date': yesterday
+        }
+      })
+    );
+
+    const res = await request('/forecasts/real');
+    const body = (await res.json()) as {
+      data: { dates: string[]; locations: { allIds: string[] } };
+    };
+    expect(body.data.dates[0]).toBe(today());
+    expect(body.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
+  });
+
+  it('ignores an entry without a first-date header (old format)', async () => {
+    const fetchSpy = mockVisualCrossing();
+    await caches.default.put(
+      new Request(
+        `https://weather.test/__cache/test-${ip}/forecasts-real-body`
+      ),
+      new Response('{"dates":[]}', {
+        headers: { 'Cache-Control': 'public, max-age=3600' }
+      })
+    );
+    const body = (await (await request('/forecasts/real')).json()) as {
+      data: { locations: { allIds: string[] } };
+    };
+    expect(body.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
   });
 
   it('stays within the Workers Free subrequest limit (50) on a cold build', async () => {

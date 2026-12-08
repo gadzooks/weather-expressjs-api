@@ -7,7 +7,9 @@ import { Location } from '../../interfaces/geo/Location';
 import {
   buildForecastForAllRegions,
   initializeForecastResponse,
-  isForecastCurrent
+  isForecastCurrent,
+  isFirstDateCurrent,
+  todayIn
 } from './forecastAssembler';
 
 const loc = (name: string, region: string): Location => ({
@@ -112,5 +114,26 @@ describe('isForecastCurrent', () => {
     fr.dates = ['2000-01-01'];
     expect(isForecastCurrent(fr)).toBe(false);
     logSpy.mockRestore();
+  });
+});
+
+describe('todayIn / isFirstDateCurrent', () => {
+  it('computes the date in the given time zone', () => {
+    // 00:30 UTC on Dec 8 is still Dec 7 in Seattle
+    const now = new Date('2026-12-08T00:30:00Z');
+    expect(todayIn('UTC', now)).toBe('2026-12-08');
+    expect(todayIn('America/Los_Angeles', now)).toBe('2026-12-07');
+  });
+
+  it('accepts today in the given zone and rejects other dates', () => {
+    const today = todayIn('America/Los_Angeles');
+    expect(isFirstDateCurrent(today, 'America/Los_Angeles')).toBe(true);
+    expect(isFirstDateCurrent('2000-01-01', 'America/Los_Angeles')).toBe(false);
+    expect(isFirstDateCurrent(null)).toBe(false);
+  });
+
+  it('defaults to UTC (Lambda behavior unchanged)', () => {
+    const utcToday = new Date().toISOString().split('T')[0];
+    expect(isFirstDateCurrent(utcToday)).toBe(true);
   });
 });

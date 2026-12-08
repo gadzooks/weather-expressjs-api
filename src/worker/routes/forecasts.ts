@@ -31,15 +31,21 @@ const service = (c: AppContext) =>
     c.executionCtx.waitUntil(p)
   );
 
-// Same headers and serializer as the Express routes
+// Same headers and serializer as the Express routes (but private: see below)
+const RESPONSE_HEADERS = {
+  // private: responses need a session token, so shared caches must not reuse
+  // them for other clients (the browser may still cache them)
+  'Cache-Control': 'private, max-age=3600',
+  'Content-Type': 'application/json',
+  Vary: 'Accept-Encoding'
+};
+
 function sendData(c: AppContext, data: unknown) {
-  return c.body(serializeWithoutNulls({ data }), 200, {
-    // private: responses need a session token, so shared caches must not reuse
-    // them for other clients (the browser may still cache them)
-    'Cache-Control': 'private, max-age=3600',
-    'Content-Type': 'application/json',
-    Vary: 'Accept-Encoding'
-  });
+  return sendBody(c, serializeWithoutNulls({ data }));
+}
+
+function sendBody(c: AppContext, body: ReadableStream | string) {
+  return c.body(body, 200, RESPONSE_HEADERS);
 }
 
 function serverError(c: AppContext, route: string, err: unknown) {
@@ -55,7 +61,7 @@ function serverError(c: AppContext, route: string, err: unknown) {
 
 forecasts.get('/real', async (c) => {
   try {
-    return sendData(c, await service(c).getAllRegions());
+    return sendBody(c, await service(c).getAllRegionsBody());
   } catch (err) {
     return serverError(c, '/forecasts/real', err);
   }
