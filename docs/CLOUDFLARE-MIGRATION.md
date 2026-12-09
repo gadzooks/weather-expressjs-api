@@ -48,7 +48,7 @@ These run before every milestone commit:
 | M7 | Session auth on the Worker (Turnstile + signed session token) | ✅ Done |
 | M8 | Frontend (weather-react): Turnstile session + shared API client | ✅ Done (local branch, not pushed) |
 | M9 | Warm-path CPU (stream the cached body) + Pacific-date freshness | ✅ Done |
-| M10 | Staging + prod environments, deploy workflow, runbook | ✅ Staging live; prod configured, not deployed |
+| M10 | Staging + prod environments, deploy workflow, runbook | ✅ Staging and prod Workers live; prod frontend not yet switched |
 
 Out of scope: cutover and removal of the SAM files.
 
@@ -535,12 +535,12 @@ Warm body byte-identical to the cold one; 32/32 locations. The probe deploys `AU
 **Environments**
 | | Staging | Prod |
 |---|---|---|
-| Worker | `weather-cf-staging` | `weather-cf-prod` (not deployed yet) |
+| Worker | `weather-cf-staging` | `weather-cf-prod` |
 | API URL | `https://staging-weather-api.weekendwanderings.com` | `https://weather-api.weekendwanderings.com` |
 | Frontend (Render) | `dev-weather-react.onrender.com` (also beta, localhost) | `weather.weekendwanderings.com`, `weather-react.onrender.com` |
 | Deployed by | Every push to master (`deploy-worker.yml`) | Manual run of `deploy-worker.yml` (type `deploy`) |
 | Cache TTL | 12 h | 3 h |
-| Turnstile widget | `weather-staging` (site key `0x4AAAAAAGk4ITFEKE8PF9-e`) | `weather-prod` (to create) |
+| Turnstile widget | `weather-staging` (site key `0x4AAAAAAGk4ITFEKE8PF9-e`) | `weather-prod` (site key `0x4AAAAAAGm7yYB0QDKdjNZJ`) |
 
 **Changes**
 | File | Change |
@@ -572,6 +572,21 @@ Warm body byte-identical to the cold one; 32/32 locations. The probe deploys `AU
 3. Prod deploys wait for the `production` environment's required reviewer before they run.
 
 **Bot Fight Mode and the CI smoke test:** Bot Fight Mode is on for the zone, and it sends a managed challenge (403, `cf-mitigated: challenge`) to curl from GitHub's runners (Microsoft cloud IPs). The Free plan has no per-path bypass. When challenged, the smoke test skips the HTTP checks and instead checks with `wrangler deployments status` that the version just deployed serves 100% of traffic. Browser visitors aren't affected.
+
+**Prod deploy (2026-12-08)**
+- Created Turnstile widget `weather-prod` (invisible; `weather.weekendwanderings.com`, `weather-react.onrender.com`) and set the three secrets on `weather-cf-prod`. None were printed.
+- First deploy through the manual workflow, approved in the `production` environment: version `2bd1c7e1`.
+
+| Check | Result |
+|---|---|
+| `/health` | ✅ 200, `environment: prod` |
+| `/geo`, `/forecasts/real`, `/api/wta/reports` without a token | ✅ 401 |
+| Preflight from `https://weather.weekendwanderings.com` | ✅ 204, origin allowed |
+| `POST /auth/session` with a bogus Turnstile token | ✅ 403 |
+| Cold-build probe (auth off for ~1 min, real cache version so the cache was warmed) | ✅ 32/32, 0 subrequest errors; CPU cold 166 ms, warm **6 ms / 2 ms**; warm body byte-identical |
+| Restore | ✅ `wrangler rollback` to `2bd1c7e1`; 401s confirmed |
+
+**To switch the prod frontend** (Render prod service), set `VITE_WEATHER_API=https://weather-api.weekendwanderings.com` and `VITE_TURNSTILE_SITE_KEY=0x4AAAAAAGm7yYB0QDKdjNZJ`, then redeploy. Rollback: restore the Lambda URL, remove the site key, and redeploy.
 
 ### Runbook
 
