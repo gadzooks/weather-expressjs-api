@@ -24,17 +24,10 @@ This document explains how Dependabot automatically handles dependency updates f
                        ▼
               ┌──────────────────┐
               │  CI Triggered    │ ← ci.yml
-              │  - Lint          │
-              │  - Build         │
-              │  - Tests         │
+              │  - Lint, types   │
+              │  - Unit tests    │
+              │  - Worker tests  │
               │  - Security Scan │
-              └────────┬─────────┘
-                       │
-                       ▼
-              ┌──────────────────┐
-              │  Deploy to Dev   │ ← ci.yml (deploy-dev job)
-              │  - SAM Deploy    │
-              │  - Smoke Test    │
               └────────┬─────────┘
                        │
                        │ (All checks passed)
@@ -47,7 +40,7 @@ This document explains how Dependabot automatically handles dependency updates f
                        │
                        ▼
               ┌──────────────────┐
-              │  Deploy to QA    │ ← deploy-qa.yml
+              │  Deploy staging  │ ← deploy-worker.yml
               │  (Automatic)     │
               └────────┬─────────┘
                        │
@@ -116,7 +109,6 @@ Ensure branch protection is enabled for `master`:
 - ✅ **Require status checks to pass before merging**
   - Select: `test` (required)
   - Select: `security` (required)
-  - Select: `deploy-dev` (required)
 - ✅ **Require branches to be up to date before merging**
 - ✅ **Allow auto-merge** (CRITICAL for auto-merge to work)
 
@@ -192,7 +184,6 @@ Enable:
 
 - Tests must pass
 - Security scan must complete
-- Dev deployment must succeed
 - If ANY check fails, auto-merge will NOT happen
 
 ### 4. Auto-Merge Triggers
@@ -202,17 +193,17 @@ Enable:
 - Squashes commits into single commit
 - Merges to master
 
-### 5. QA Deployment Triggers
+### 5. Staging Deployment Triggers
 
-- Automatically runs on merge to master
-- Uses `deploy-qa.yml` workflow
+- Automatically runs on merge to master when Worker files change (`package.json` and `yarn.lock` included)
+- Uses `deploy-worker.yml`
 - No manual intervention needed
 
 ### 6. Production Deployment
 
 - Still requires manual trigger
 - Gives you control over production releases
-- Run from Actions tab when QA is verified
+- Run *Deploy Worker* from the Actions tab (type `deploy`) once staging is verified
 
 ## Monitoring Dependabot
 
@@ -397,17 +388,15 @@ schedule:
 
 ## Cost Impact
 
-**Minimal AWS costs:**
+**No hosting cost:**
 
-- Dev deployments happen on every PR (including Dependabot)
-- QA deployments happen on merge to master
-- Lambda is pay-per-request, so idle deployments cost nothing
-- Estimated cost increase: < $0.10/month
+- Deploys to the Cloudflare Worker are free on the Workers Free plan
+- Only merges that change Worker files redeploy staging
 
 **GitHub Actions minutes:**
 
 - Free tier: 2,000 minutes/month
-- Each Dependabot PR: ~5-10 minutes (CI + deploy-dev)
+- Each Dependabot PR: ~3-5 minutes (CI)
 - Expected weekly usage: ~10-20 minutes
 - Well within free tier limits
 

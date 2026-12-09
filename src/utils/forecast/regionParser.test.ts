@@ -2,7 +2,6 @@
 
 import 'jest';
 import { parseRegions } from './regionParser';
-import { loadRegions } from './configParser';
 
 const REGIONS_YML = `
 cities:
@@ -57,14 +56,22 @@ x:
     expect(() => parseRegions(REGIONS_YML, badLocations)).toThrow();
   });
 
-  it('matches loadRegions() for the real config files', () => {
+  it('parses the real config files the Worker bundles', () => {
     const fs = jest.requireActual('fs');
     const path = jest.requireActual('path');
     const dir = path.resolve(__dirname, '../../config');
-    const fromStrings = parseRegions(
+    const hash = parseRegions(
       fs.readFileSync(path.join(dir, 'regions.yml'), 'utf8'),
       fs.readFileSync(path.join(dir, 'locations.yml'), 'utf8')
     );
-    expect(fromStrings).toEqual(loadRegions());
+
+    const locations = Object.values(hash).flatMap((r) => r.locations);
+    expect(Object.keys(hash).length).toBeGreaterThan(0);
+    expect(locations.length).toBeGreaterThan(0);
+    for (const location of locations) {
+      expect(typeof location.latitude).toBe('number');
+      expect(typeof location.longitude).toBe('number');
+      expect(hash[location.region]).toBeDefined();
+    }
   });
 });

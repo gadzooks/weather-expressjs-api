@@ -8,8 +8,8 @@ export default tseslint.config(
   {
     ignores: [
       'dist/**',
+      '.wrangler/**',
       'node_modules/**',
-      '.aws-sam/**',
       'coverage/**',
       '*.config.js',
     ],

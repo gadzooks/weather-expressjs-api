@@ -43,7 +43,7 @@ export const PARTIAL_BUILD_KEY = 'forecasts-real-partial';
 type PartialBuild = Record<string, CachedForecast>;
 // Visual Crossing returns 429 at 6 concurrent requests; 3 is safe
 const FETCH_CONCURRENCY = 3;
-// The hourly payload is large; Lambda's 1s timeout drops locations on cold builds
+// The hourly payload is large; a 1 s timeout dropped locations on cold builds
 const UPSTREAM_TIMEOUT_MS = 5_000;
 export const locationKey = (location: Location) =>
   `forecast:real:${location.name}`;

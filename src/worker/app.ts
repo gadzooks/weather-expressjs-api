@@ -51,7 +51,7 @@ for (const path of ['/geo', '/geo/*', '/forecasts/*', '/api/wta/*']) {
   app.use(path, requireSession);
 }
 
-// Stricter limit for forecasts, as in Express; per session when there is one
+// Stricter limit for forecasts; per session when there is one
 app.use(
   '/forecasts/*',
   rateLimit(

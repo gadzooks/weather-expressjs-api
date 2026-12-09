@@ -1,7 +1,6 @@
 // requestValidation.ts
 // Runtime-agnostic validation for forecast request parameters. Returns either
-// the resolved values or an HTTP status + JSON body, so Express and the Worker
-// produce identical error responses.
+// the resolved values or an HTTP status + JSON body.
 
 import { RegionHash } from '../../interfaces/geo/Region';
 import { Location } from '../../interfaces/geo/Location';

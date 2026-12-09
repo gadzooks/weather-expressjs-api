@@ -6,8 +6,6 @@ import { RegionHash } from '../../interfaces/geo/Region';
 import { Location } from '../../interfaces/geo/Location';
 import {
   buildForecastForAllRegions,
-  initializeForecastResponse,
-  isForecastCurrent,
   isFirstDateCurrent,
   todayIn
 } from './forecastAssembler';
@@ -100,23 +98,6 @@ describe('buildForecastForAllRegions concurrency', () => {
   });
 });
 
-describe('isForecastCurrent', () => {
-  it('is true when the first date is today (UTC)', () => {
-    const fr = initializeForecastResponse();
-    fr.dates = [new Date().toISOString().split('T')[0]];
-    expect(isForecastCurrent(fr)).toBe(true);
-  });
-
-  it('is false for empty or stale dates', () => {
-    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-    const fr = initializeForecastResponse();
-    expect(isForecastCurrent(fr)).toBe(false);
-    fr.dates = ['2000-01-01'];
-    expect(isForecastCurrent(fr)).toBe(false);
-    logSpy.mockRestore();
-  });
-});
-
 describe('todayIn / isFirstDateCurrent', () => {
   it('computes the date in the given time zone', () => {
     // 00:30 UTC on Dec 8 is still Dec 7 in Seattle
@@ -129,11 +110,6 @@ describe('todayIn / isFirstDateCurrent', () => {
     const today = todayIn('America/Los_Angeles');
     expect(isFirstDateCurrent(today, 'America/Los_Angeles')).toBe(true);
     expect(isFirstDateCurrent('2000-01-01', 'America/Los_Angeles')).toBe(false);
-    expect(isFirstDateCurrent(null)).toBe(false);
-  });
-
-  it('defaults to UTC (Lambda behavior unchanged)', () => {
-    const utcToday = new Date().toISOString().split('T')[0];
-    expect(isFirstDateCurrent(utcToday)).toBe(true);
+    expect(isFirstDateCurrent(null, 'America/Los_Angeles')).toBe(false);
   });
 });

@@ -1,13 +1,9 @@
+// Unit tests for the shared core (src/api, src/config, src/utils, ...).
+// Worker tests (*.spec.ts) run in workerd through vitest: `yarn cf:test`.
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  setupFiles: ['dotenv/config'],
-  testMatch: ['**/*.test.ts', '**/*.integration.test.ts'],
-  testPathIgnorePatterns: ['/node_modules/', '/.aws-sam/'],
-  collectCoverageFrom: [
-    'src/**/*.ts',
-    '!src/**/*.test.ts',
-    '!src/**/*.integration.test.ts',
-    '!src/__tests__/**',
-  ],
+  testMatch: ['**/*.test.ts'],
+  testPathIgnorePatterns: ['/node_modules/'],
+  collectCoverageFrom: ['src/**/*.ts', '!src/**/*.test.ts', '!src/**/*.spec.ts'],
 };

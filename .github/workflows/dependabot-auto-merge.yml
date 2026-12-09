@@ -73,9 +73,8 @@ jobs:
             let message = '🤖 **Auto-merge enabled** - This PR will merge automatically when all required checks pass.\n\n';
             message += '**Next steps:**\n';
             message += '1. ✅ CI tests must pass\n';
-            message += '2. ✅ Dev deployment must succeed\n';
-            message += '3. 🔀 PR will auto-merge to master\n';
-            message += '4. 🧪 QA deployment will trigger automatically\n';
+            message += '2. 🔀 PR will auto-merge to master\n';
+            message += '3. 🚀 The Worker deploys to staging automatically (if Worker files changed)\n';
 
             if (touchesWorkflows && !hasPAT) {
               message += '\n⚠️ **Note:** This PR modifies workflow files. Auto-merge requires a PAT_TOKEN secret to be configured. See [DEPENDABOT.md](docs/DEPENDABOT.md#github-actions-updates) for setup instructions, or merge manually after checks pass.';

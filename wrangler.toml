@@ -1,5 +1,6 @@
 # Cloudflare Workers config for the weather API.
-# Runs side by side with the AWS Lambda (SAM) deployment; see docs/CLOUDFLARE-MIGRATION.md.
+# Environments: staging (CI, every push to master) and prod (manual); see
+# docs/CLOUDFLARE-MIGRATION.md.
 # Secrets (not in this file), per env with `wrangler secret put <NAME> --env <env>`:
 #   VC_API_KEY, TURNSTILE_SECRET_KEY, SESSION_SIGNING_KEY
 # For `wrangler dev`, put them in .dev.vars (git-ignored). Turnstile test keys:
@@ -27,8 +28,7 @@ SESSION_TTL_MINUTES = "60"
 # Turnstile test keys report hostname example.com
 TURNSTILE_HOSTNAMES = "localhost,example.com"
 
-# Rate limits (per IP). Express uses 1000/15 min global and 100/hour for
-# /forecasts; Workers rate limits only support 10 s or 60 s periods.
+# Rate limits. Workers rate limits only support 10 s or 60 s periods.
 [[ratelimits]]
 name = "GLOBAL_RATE_LIMITER"
 namespace_id = "1001"

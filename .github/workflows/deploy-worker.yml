@@ -3,7 +3,6 @@ name: Deploy Worker
 # Cloudflare Worker deploys (see docs/CLOUDFLARE-MIGRATION.md, M10).
 #   staging: every push to master
 #   prod:    manual run of this workflow (type "deploy" to confirm)
-# The Lambda (SAM) workflows are separate and unchanged.
 #
 # Needs CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template, limited to
 # this account and the weekendwanderings.com zone) and CLOUDFLARE_ACCOUNT_ID as

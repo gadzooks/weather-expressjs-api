@@ -1,5 +1,5 @@
 // Vitest config for the Cloudflare Worker (runs tests inside workerd via
-// Miniflare). Jest still runs the Node/Lambda tests (*.test.ts); Worker tests
+// Miniflare). Jest runs the shared-core unit tests (*.test.ts); Worker tests
 // use *.spec.ts so the two runners never pick up each other's files.
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineConfig, type Plugin } from 'vitest/config';

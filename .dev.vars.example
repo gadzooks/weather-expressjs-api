@@ -1,0 +1,11 @@
+# Copy to .dev.vars (git-ignored) for `yarn dev` (wrangler dev).
+# Deployed environments use Worker secrets instead:
+#   npx wrangler secret put <NAME> --env <staging|prod>
+
+# Visual Crossing API key: https://www.visualcrossing.com/
+VC_API_KEY=your-api-key-here
+
+# Cloudflare Turnstile test secret (always passes) and any local signing key.
+# Use the test site key 1x00000000000000000000AA in the frontend.
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+SESSION_SIGNING_KEY=local-dev-signing-key
