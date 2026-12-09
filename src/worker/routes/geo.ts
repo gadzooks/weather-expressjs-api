@@ -1,4 +1,4 @@
-// Mirrors src/routes/geo.ts (Express)
+// Region and location lookup routes
 import { Hono } from 'hono';
 import { Env } from '../env';
 import { regionHash } from '../regions';
@@ -10,7 +10,7 @@ geo.get('/', (c) => c.json(regionHash));
 
 geo.get('/:regionId', (c) => {
   const regionId = c.req.param('regionId');
-  // Same shape as Express: { [regionId]: Region | undefined }
+  // Response shape: { [regionId]: Region | undefined }
   const result: RegionHash = {};
   // eslint-disable-next-line security/detect-object-injection
   result[regionId] = regionHash[regionId];

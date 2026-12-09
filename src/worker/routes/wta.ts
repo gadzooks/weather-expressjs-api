@@ -1,4 +1,4 @@
-// Mirrors src/routes/wta.ts (Express), with the edge cache instead of NodeCache.
+// WTA trip report routes, cached in the edge cache.
 import { Hono } from 'hono';
 import { Env } from '../env';
 import { createEdgeResponseCache } from '../edgeCache';
@@ -53,8 +53,8 @@ wta.get('/reports', async (c) => {
   }
 });
 
-// The Cache API cannot list keys, so entries cannot be enumerated and cleared
-// like the Express NodeCache. They expire after 30 minutes.
+// The Cache API cannot list keys, so entries cannot be enumerated and
+// cleared. They expire after 30 minutes.
 wta.get('/clear', (c) =>
   c.json({
     success: true,

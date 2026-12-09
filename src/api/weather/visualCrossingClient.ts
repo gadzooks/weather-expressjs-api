@@ -1,6 +1,6 @@
 // visualCrossingClient.ts
 // Runtime-agnostic Visual Crossing client (uses global fetch, no process.env).
-// Shared by the Express/Lambda app and the Cloudflare Worker.
+// Runtime-agnostic (global fetch).
 
 import Forecast from '../../interfaces/forecast/Forecast';
 import { Location } from '../../interfaces/geo/Location';

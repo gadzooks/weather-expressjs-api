@@ -1,5 +1,5 @@
-// Mirrors the /forecasts/*/real routes in src/routes/forecasts.ts (Express).
-// Mock routes are not served by the Worker (mock data is not bundled).
+// Forecast routes: /forecasts/real, /forecasts/hourly/real and the per-location
+// variants. There are no mock routes (mock data is not bundled).
 
 import { Context, Hono } from 'hono';
 import { Env } from '../env';
@@ -31,7 +31,7 @@ const service = (c: AppContext) =>
     c.executionCtx.waitUntil(p)
   );
 
-// Same headers and serializer as the Express routes (but private: see below)
+// Response headers for forecast JSON (private: see below)
 const RESPONSE_HEADERS = {
   // private: responses need a session token, so shared caches must not reuse
   // them for other clients (the browser may still cache them)

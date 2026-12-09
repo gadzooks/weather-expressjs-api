@@ -1,6 +1,5 @@
-// Worker equivalents of the Express middleware in src/index.ts:
-//   cors(corsOptions) -> corsMiddleware   helmet() -> secureHeaders() (in app.ts)
-//   express-rate-limit -> rateLimit()     compression -> done by Cloudflare's edge
+// Worker middleware: CORS, rate limits and session auth. Security headers come
+// from Hono's secureHeaders() (in app.ts); compression is done by Cloudflare.
 import { Context, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { Env } from './env';
@@ -11,8 +10,8 @@ export type AppEnv = { Bindings: Env; Variables: { session?: Session } };
 type Middleware = MiddlewareHandler<AppEnv>;
 
 /**
- * Same policy as src/config/corsConfig.ts. One difference: a disallowed origin
- * gets no CORS headers (the browser blocks it) instead of an Express error.
+ * Only ALLOWED_ORIGINS get CORS headers; for any other origin the browser
+ * blocks the response.
  */
 export const corsMiddleware: Middleware = (c, next) =>
   cors({

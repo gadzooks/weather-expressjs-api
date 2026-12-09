@@ -1,6 +1,6 @@
 // WTA Trip Report client
 // Fetches and parses trip reports from wta.org. Runtime-agnostic (global fetch,
-// cheerio), shared by the Express/Lambda app and the Cloudflare Worker.
+// cheerio).
 
 import * as cheerio from 'cheerio';
 import {

@@ -48,7 +48,8 @@ These run before every milestone commit:
 | M7 | Session auth on the Worker (Turnstile + signed session token) | ✅ Done |
 | M8 | Frontend (weather-react): Turnstile session + shared API client | ✅ Done (local branch, not pushed) |
 | M9 | Warm-path CPU (stream the cached body) + Pacific-date freshness | ✅ Done |
-| M10 | Staging + prod environments, deploy workflow, runbook | ✅ Staging and prod Workers live; prod frontend not yet switched |
+| M10 | Staging + prod environments, deploy workflow, runbook | ✅ Staging and prod live; both frontends switched |
+| M11 | Remove Lambda/SAM and the Express app | ✅ Done (AWS stacks left running, unused) |
 
 Out of scope: cutover and removal of the SAM files.
 
@@ -629,3 +630,33 @@ Warm body byte-identical to the cold one; 32/32 locations. The probe deploys `AU
 | `yarn cf:typecheck` | ✅ |
 | `yarn cf:test` | ✅ 33 passed |
 | `wrangler deploy --dry-run --env staging` / `--env prod` | ✅ 840 KiB (205 KiB gzip) each |
+
+---
+
+## M11: Remove Lambda/SAM and the Express app
+
+**Context:** both frontends call the Worker (staging: `dev-weather-react`, prod:
+`weather.weekendwanderings.com`, verified in Chrome). Nothing calls Lambda.
+
+**Removed**
+| Area | Files |
+|---|---|
+| Lambda/SAM/Claudia | `lambda.js`, `template.yaml`, `samconfig.toml`, `.samignore`, `claudia.json`, `Makefile`, S3 bucket scripts |
+| Express app | `src/index.ts`, `src/routes/`, `src/middleware/`, Express-only services (`weather_service`, `visual_crossing`, `wta_service`, `geo_service`, mocks, S3 cache, NodeCache, health checks, `configParser`, `corsConfig`, swagger), `public/`, `tests/` mock data, Express integration tests, `Procfile`, `tsconfig.build.json`, `babel.config.js` |
+| Tooling | Bruno collection (tested the Express server), git-properties and mock-data scripts, Lambda-era CI/Slack notes |
+| CI | `deploy-qa.yml`, `deploy-prod.yml`, `prod-deployment-reminder.yml`, the `deploy-dev` job in `ci.yml` |
+| Dead shared code | `getOrBuildForecastResponse` and `isForecastCurrent` (UTC freshness, Lambda only). `isFirstDateCurrent` now requires a time zone |
+| Dependencies | express and its middleware, `@vendia/serverless-express`, `@aws-sdk/client-s3`, `node-cache`, `axios`, swagger, `@usebruno/cli`, nodemon, babel, supertest, and others. Runtime deps left: `hono`, `cheerio`, `js-yaml` |
+
+**Kept:** the Worker, the shared core it imports (found by following imports
+from `src/worker`), and their tests. Jest still runs the shared-core unit tests.
+
+**Not done:** the AWS stacks `weather-expressjs-{dev,qa,prod}` and their API
+Gateways are still deployed, as the user chose. Tear down with
+`sam delete --stack-name <name> --region us-west-1 --profile claudia`. The
+shared `gadzooks-sam-artifacts` bucket is used by other projects.
+
+**Other changes:** `ci.yml`'s `test` job runs lint, the shared-core typecheck
+and Jest coverage. `README.md`, `CLAUDE.md`, `docs/CI-CD.md` and
+`docs/DEPENDABOT.md` describe only the Worker. `.env.example` is replaced by
+`.dev.vars.example`.

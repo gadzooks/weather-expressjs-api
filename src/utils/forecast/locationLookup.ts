@@ -1,6 +1,6 @@
 // locationLookup.ts
 // Runtime-agnostic helpers for looking up configured locations and validating
-// request parameters. Shared by the Express/Lambda app and the Worker.
+// request parameters. Runtime-agnostic.
 
 import { Region, RegionHash } from '../../interfaces/geo/Region';
 import { Location } from '../../interfaces/geo/Location';

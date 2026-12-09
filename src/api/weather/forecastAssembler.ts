@@ -1,6 +1,6 @@
 // forecastAssembler.ts
 // Runtime-agnostic forecast normalization (no caching, no Node APIs).
-// Shared by the Express/Lambda app and the Cloudflare Worker.
+// Runtime-agnostic (no Node or Workers APIs).
 
 import Forecast from '../../interfaces/forecast/Forecast';
 import {
@@ -66,15 +66,6 @@ export async function buildForecastForAllRegions(
   return fcstResponse;
 }
 
-/**
- * Check if cached forecast data starts from today's date (UTC).
- * Visual Crossing returns forecasts starting from today, so cached data
- * with yesterday's dates should be treated as stale.
- */
-export function isForecastCurrent(forecast: ForecastResponse): boolean {
-  return isFirstDateCurrent(forecast.dates?.[0]);
-}
-
 /** Today's date (YYYY-MM-DD) in the given IANA time zone. */
 export function todayIn(timeZone: string, now: Date = new Date()): string {
   // en-CA formats dates as YYYY-MM-DD
@@ -87,16 +78,17 @@ export function todayIn(timeZone: string, now: Date = new Date()): string {
 }
 
 /**
- * Same check from just the first forecast date (YYYY-MM-DD), for callers that
- * keep the date beside a serialized response instead of parsing it.
+ * Whether a forecast whose first date (YYYY-MM-DD) is `firstDate` is current,
+ * i.e. starts today. Visual Crossing returns forecasts starting from today,
+ * so data starting yesterday is stale.
  *
  * @param timeZone the zone "today" is computed in. Visual Crossing dates are
- *   local to each location, so pass the locations' zone; the default 'UTC'
- *   keeps the original behavior (treats Pacific evenings as stale).
+ *   local to each location, so pass the locations' zone (comparing with UTC
+ *   treated Pacific evenings as stale).
  */
 export function isFirstDateCurrent(
   firstDate: string | null | undefined,
-  timeZone: string = 'UTC'
+  timeZone: string
 ) {
   if (!firstDate) {
     return false;

@@ -1,59 +1,46 @@
-# Weather REST API with ExpressJS
+# Weather API (Cloudflare Worker)
 
-Weather forecast REST API built with Express.js and TypeScript, deployed to AWS Lambda using SAM (Serverless Application Model).
+Weather forecast REST API in TypeScript, running as a Cloudflare Worker
+([Hono](https://hono.dev)). It fetches forecasts from the Visual Crossing API
+for the regions and locations in `src/config/*.yml`, and scrapes WTA trip
+reports. Browser clients authenticate with Cloudflare Turnstile and a
+short-lived session token.
 
-## Quick Start
+| Environment | URL | Deployed |
+|---|---|---|
+| staging | https://staging-weather-api.weekendwanderings.com | Automatically on every push to master |
+| prod | https://weather-api.weekendwanderings.com | Manually (Actions → *Deploy Worker*) |
+
+## Quick start
 
 ```sh
-# Install dependencies
 yarn
-
-# Set up environment variables
-echo VC_API_KEY='your-visual-crossing-api-key' >> .env
-echo CACHE_TTL_HOURS=3 >> .env  # Optional: Cache duration in hours (default: 3)
-
-# Run locally with
-yarn start
+cp .dev.vars.example .dev.vars   # then fill in VC_API_KEY
+yarn dev                         # wrangler dev on http://localhost:8787
 ```
+
+## Commands
+
+```sh
+yarn dev                 # Run the Worker locally (wrangler dev)
+yarn lint                # ESLint with auto-fix
+yarn prettier-format     # Prettier
+yarn test                # Jest: shared-core unit tests (*.test.ts)
+yarn test:coverage       # ... with coverage
+yarn cf:typecheck        # Typecheck the Worker
+yarn cf:test             # Vitest in workerd: Worker integration tests (*.spec.ts)
+yarn cf:deploy:staging   # Manual deploys (CI normally does this)
+yarn cf:deploy:prod
+```
+
+The pre-commit hook runs lint-staged, `yarn test` and `yarn cf:typecheck`.
 
 ## Documentation
 
-- **[CI/CD Pipeline](docs/CI-CD.md)** - GitHub Actions workflows, deployment process, and setup instructions
-- **[CLAUDE.md](CLAUDE.md)** - Comprehensive project documentation (architecture, deployment, testing)
-
-## Available Commands
-
-```sh
-# Development
-yarn start              # Build and run with hot reload
-yarn production         # Run production build
-
-# Testing
-yarn test               # Run tests
-yarn test:coverage      # Run tests with coverage
-yarn watch              # Run tests in watch mode
-
-# Code Quality
-yarn lint               # Run ESLint with auto-fix
-yarn prettier-format    # Format code with Prettier
-# Note: Pre-commit hooks automatically run lint and format on staged files
-
-# Build
-yarn build              # Full build (TypeScript + copy configs)
-
-# Deployment
-yarn sam:deploy:dev     # Deploy to dev environment
-yarn sam:deploy:qa      # Deploy to QA environment
-yarn sam:deploy         # Deploy to production
-```
-
-## Environments
-
-- **Dev**: Auto-deploys on every pull request
-- **QA**: Auto-deploys on merge to master
-- **Prod**: Manual approval required after QA deployment
-
-See [CI/CD Documentation](docs/CI-CD.md) for details on the automated deployment pipeline.
+- [CLAUDE.md](CLAUDE.md): architecture and conventions
+- [docs/CI-CD.md](docs/CI-CD.md): workflows, deploys, rollback
+- [docs/CLOUDFLARE-MIGRATION.md](docs/CLOUDFLARE-MIGRATION.md): migration log and runbook (secrets, Turnstile, cache)
+- [docs/DEPENDABOT.md](docs/DEPENDABOT.md): automated dependency updates
 
 ## Blogs : 
 - https://overreacted.io/

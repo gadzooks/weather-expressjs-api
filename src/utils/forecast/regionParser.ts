@@ -1,5 +1,6 @@
 // regionParser.ts
-// Runtime-agnostic config parsing (no fs/path), shared by Lambda and the Worker.
+// Runtime-agnostic config parsing (no fs/path). The Worker bundles the YAML
+// files as text and parses them here.
 
 import { load } from 'js-yaml';
 
