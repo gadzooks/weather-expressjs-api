@@ -74,21 +74,48 @@ jobs:
         run: yarn cf:test
 
       - name: Deploy to ${{ env.TARGET_ENV }}
-        run: npx wrangler deploy --env "$TARGET_ENV"
+        id: deploy
+        run: |
+          set -o pipefail
+          npx wrangler deploy --env "$TARGET_ENV" | tee deploy.log
+          version=$(grep -oE 'Current Version ID: [0-9a-f-]+' deploy.log | awk '{print $4}')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Smoke test
+        # Bot Fight Mode (zone-wide, no per-path bypass on the Free plan) sends
+        # a managed challenge to curl from GitHub's cloud IPs. When that
+        # happens, check through the Cloudflare API that the version just
+        # deployed is serving 100% of traffic instead.
+        env:
+          VERSION: ${{ steps.deploy.outputs.version }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           base="https://$API_HOST"
+
+          verify_version_live() {
+            echo "Checking that version $VERSION serves 100% of $TARGET_ENV"
+            npx wrangler deployments status --env "$TARGET_ENV" | tee status.log
+            grep -q "(100%) $VERSION" status.log
+            echo "Deployed version is live for $TARGET_ENV"
+          }
+
           # The custom domain can take a few seconds on a first deploy
           for i in $(seq 1 12); do
-            status=$(curl -s -o /dev/null -w '%{http_code}' "$base/health" || true)
+            status=$(curl -s -D headers.txt -o /dev/null -w '%{http_code}' "$base/health" || true)
             [ "$status" = "200" ] && break
+            if grep -qi '^cf-mitigated: *challenge' headers.txt; then
+              echo "::warning::Bot Fight Mode challenged the runner; HTTP smoke tests skipped"
+              verify_version_live
+              exit 0
+            fi
             sleep 5
           done
+
           check() {
             actual=$(curl -s -o /dev/null -w '%{http_code}' "${@:2}")
             echo "$actual (expected $1): ${*: -1}"
@@ -101,4 +128,5 @@ jobs:
             -H "Origin: https://example.invalid" \
             -H "Access-Control-Request-Method: GET" "$base/forecasts/real"
           curl -s "$base/health" | grep -q "\"environment\":\"$TARGET_ENV\""
+          verify_version_live
           echo "Smoke tests passed for $TARGET_ENV"

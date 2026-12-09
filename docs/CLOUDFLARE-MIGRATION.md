@@ -571,6 +571,8 @@ Warm body byte-identical to the cold one; 32/32 locations. The probe deploys `AU
 2. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (shown by `npx wrangler whoami`) as secrets of the GitHub environments **`qa`** (used by staging deploys) and **`production`** (used by prod deploys). ✅ Done.
 3. Prod deploys wait for the `production` environment's required reviewer before they run.
 
+**Bot Fight Mode and the CI smoke test:** Bot Fight Mode is on for the zone, and it sends a managed challenge (403, `cf-mitigated: challenge`) to curl from GitHub's runners (Microsoft cloud IPs). The Free plan has no per-path bypass. When challenged, the smoke test skips the HTTP checks and instead checks with `wrangler deployments status` that the version just deployed serves 100% of traffic. Browser visitors aren't affected.
+
 ### Runbook
 
 **Deploy**
