@@ -1,5 +1,6 @@
-// Forecast routes: /forecasts/real, /forecasts/hourly/real and the per-location
-// variants. There are no mock routes (mock data is not bundled).
+// Forecast routes: /forecasts/real, /forecasts/hourly/real, the per-location
+// variants and /forecasts/point/real (arbitrary coordinates). There are no mock
+// routes (mock data is not bundled).
 
 import { Context, Hono } from 'hono';
 import { Env } from '../env';
@@ -17,10 +18,12 @@ import {
 } from '../../utils/forecast/locationLookup';
 import {
   locationNotFound,
-  validateHourlyRequest
+  validateHourlyRequest,
+  validatePointRequest
 } from '../../utils/forecast/requestValidation';
 import { serializeWithoutNulls } from '../../utils/response/jsonSerializer';
 import { LocationForecastResponse } from '../../interfaces/forecast/LocationForecastResponse';
+import { PointForecastResponse } from '../../interfaces/forecast/PointForecastResponse';
 
 type AppContext = Context<{ Bindings: Env }>;
 
@@ -133,6 +136,49 @@ forecasts.get('/location/:locationName/real', async (c) => {
     return sendData(c, result);
   } catch (err) {
     return serverError(c, '/forecasts/location/:locationName/real', err);
+  }
+});
+
+// Forecast for arbitrary coordinates (the frontend's "current location").
+// Coordinates are rounded to 2 decimals before use, so nearby points share the
+// per-location edge-cache entry; the raw values are never logged. Point
+// entries are not removed by /clear (they expire by TTL).
+forecasts.get('/point/real', async (c) => {
+  try {
+    const validated = validatePointRequest(
+      c.req.query(),
+      '/forecasts/point/real'
+    );
+    if (!validated.ok) {
+      return c.json(validated.body, validated.status);
+    }
+    const { location, includeHours } = validated;
+
+    const { forecast, cached, expiresAt } =
+      await service(c).getLocationForecast(location);
+    if (!forecast) {
+      throw new Error(
+        `Failed to fetch forecast for location: ${location.name}`
+      );
+    }
+
+    const result: PointForecastResponse = {
+      location,
+      forecast: includeHours
+        ? forecast.days
+        : forecast.days.map((day) => ({ ...day, hours: undefined })),
+      alerts: forecast.alerts || [],
+      metadata: {
+        cached,
+        endpoint: 'real',
+        expiresAt,
+        timezone: forecast.timezone,
+        tzoffset: forecast.tzoffset
+      }
+    };
+    return sendData(c, result);
+  } catch (err) {
+    return serverError(c, '/forecasts/point/real', err);
   }
 });
 

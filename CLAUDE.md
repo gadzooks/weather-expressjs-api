@@ -86,8 +86,27 @@ text (wrangler module rules) and parses it with `regionParser`.
 | `GET /forecasts/real` | session | All regions with daily + hourly data |
 | `GET /forecasts/hourly/real` | session | Hourly data from the same cache |
 | `GET /forecasts/location/:locationName/real` | session | One location |
+| `GET /forecasts/point/real?lat=&lon=[&hours=0]` | session | Any coordinates (see below) |
 | `POST /forecasts/clear` | session | Clears this data center's cache entries |
 | `GET /api/wta/reports` | session | WTA trip reports (cached 30 min) |
+
+### Point forecasts (`/forecasts/point/real`)
+
+For the frontend's "current location". `lat` in [-90, 90] and `lon` in
+[-180, 180], plain decimals (no exponents or hex); anything else is a 400
+`{error, message, example}`. Both are rounded to 2 decimals (~1 km) before
+use: the Location is `point_<lat>_<lon>` (e.g. `point_47.61_-122.33`,
+`region: 'point'`, description "Current location"), cached like a named
+location under `forecast:real:point_…`, so nearby requests share an entry.
+Don't log the raw, unrounded coordinates.
+
+Response: `{data: {location, forecast: days, alerts, metadata: {cached,
+endpoint, expiresAt, timezone, tzoffset}}}`. Days and alerts have the same
+shape as `/forecasts/location/:name/real`; there is no `region`. `timezone`
+is Visual Crossing's IANA zone for the point, and its dates are local to it.
+`hours=0` drops each day's `hours` (~12 KB → ~2–3 KB gzipped for 15 days);
+`hours=1` or no `hours` keeps them. `POST /forecasts/clear` doesn't remove
+point entries; they expire by TTL.
 
 `AUTH_MODE=required` in staging and prod. Protected responses use
 `Cache-Control: private` so shared caches never reuse them.

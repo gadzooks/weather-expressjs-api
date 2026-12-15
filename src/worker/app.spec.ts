@@ -281,6 +281,133 @@ describe('GET /forecasts/hourly/real', () => {
   });
 });
 
+describe('GET /forecasts/point/real', () => {
+  type PointBody = {
+    data: {
+      location: { name: string; latitude: number; longitude: number };
+      forecast: { datetime: string; hours?: unknown[] }[];
+      alerts: { id: string }[];
+      region?: unknown;
+      metadata: {
+        cached: boolean;
+        endpoint: string;
+        expiresAt: number;
+        timezone: string;
+        tzoffset: number;
+      };
+    };
+  };
+
+  // Visual Crossing for a point outside Pacific time, with an alert
+  function mockPointUpstream() {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const [lat, lon] = url.split('/timeline/')[1].split('?')[0].split(',');
+      return Response.json({
+        latitude: Number(lat),
+        longitude: Number(lon),
+        timezone: 'America/Denver',
+        tzoffset: -7,
+        days: [
+          {
+            datetime: today(),
+            tempmax: 50,
+            hours: [{ datetime: '00:00:00' }, { datetime: '01:00:00' }]
+          }
+        ],
+        alerts: [{ id: 'alert-1', event: 'Winter Storm Warning' }]
+      });
+    });
+  }
+
+  it('returns days, alerts and the timezone, without a region', async () => {
+    mockPointUpstream();
+    const res = await request('/forecasts/point/real?lat=39.74&lon=-104.99');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('private, max-age=3600');
+    const { data } = (await res.json()) as PointBody;
+    expect(data.location).toMatchObject({
+      name: 'point_39.74_-104.99',
+      description: 'Current location',
+      latitude: 39.74,
+      longitude: -104.99
+    });
+    expect(data.forecast[0]).toMatchObject({ datetime: today(), tempmax: 50 });
+    expect(data.forecast[0].hours).toHaveLength(2);
+    expect(data.alerts).toEqual([
+      { id: 'alert-1', event: 'Winter Storm Warning' }
+    ]);
+    expect(data.region).toBeUndefined();
+    expect(data.metadata).toMatchObject({
+      cached: false,
+      endpoint: 'real',
+      timezone: 'America/Denver',
+      tzoffset: -7
+    });
+    expect(data.metadata.expiresAt).toBeGreaterThan(Date.now());
+  });
+
+  it('rounds coordinates upstream; nearby points share a cache entry', async () => {
+    const fetchSpy = mockPointUpstream();
+    const first = (await (
+      await request('/forecasts/point/real?lat=47.6062&lon=-122.3321')
+    ).json()) as PointBody;
+    const second = (await (
+      await request('/forecasts/point/real?lat=47.6149&lon=-122.3298')
+    ).json()) as PointBody;
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const url = String(fetchSpy.mock.calls[0][0]);
+    expect(url).toContain('/timeline/47.61,-122.33?');
+    expect(url).not.toContain('47.6062');
+    expect(first.data.metadata.cached).toBe(false);
+    expect(second.data.metadata.cached).toBe(true);
+    expect(second.data.location.name).toBe('point_47.61_-122.33');
+  });
+
+  it('hours=0 drops hourly data (also from a cached entry)', async () => {
+    const fetchSpy = mockPointUpstream();
+    const withHours = (await (
+      await request('/forecasts/point/real?lat=47.61&lon=-122.33')
+    ).json()) as PointBody;
+    const withoutHours = (await (
+      await request('/forecasts/point/real?lat=47.61&lon=-122.33&hours=0')
+    ).json()) as PointBody;
+
+    expect(withHours.data.forecast[0].hours).toHaveLength(2);
+    expect(withoutHours.data.forecast[0]).not.toHaveProperty('hours');
+    expect(withoutHours.data.forecast[0].datetime).toBe(today());
+    expect(withoutHours.data.alerts).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    '',
+    '?lat=47.61',
+    '?lon=-122.33',
+    '?lat=91&lon=0',
+    '?lat=0&lon=-181',
+    '?lat=abc&lon=0',
+    '?lat=&lon=0',
+    '?lat=1e1&lon=0',
+    '?lat=0&lon=1&hours=x'
+  ])('400s for bad parameters: %s', async (query) => {
+    const fetchSpy = mockPointUpstream();
+    const res = await request(`/forecasts/point/real${query}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: expect.any(String) });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('500s when upstream fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockVisualCrossing(() => true);
+    const res = await request('/forecasts/point/real?lat=1&lon=2');
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'Internal server error' });
+  });
+});
+
 describe('POST /forecasts/clear', () => {
   it('clears cached entries in the local data center', async () => {
     const fetchSpy = mockVisualCrossing();
@@ -383,6 +510,7 @@ describe('session auth', () => {
     '/geo/cities',
     '/forecasts/real',
     '/forecasts/location/seattle/real',
+    '/forecasts/point/real?lat=47.61&lon=-122.33',
     '/api/wta/reports?region=abc'
   ];
 
