@@ -92,7 +92,9 @@ describe('basic routes', () => {
     expect(await res.json()).toMatchObject({
       status: 'UP',
       runtime: 'cloudflare-workers',
-      build: { commit: null, builtAt: null, changes: [] }
+      // Real values in the deploy workflow (scripts/write-build-info.mjs
+      // runs before the tests), placeholders locally
+      build: { changes: expect.any(Array) }
     });
   });
 
