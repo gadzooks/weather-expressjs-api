@@ -135,6 +135,7 @@ samconfig.toml.bak
 
 .claude/
 
+.VSCode
 .idea
 
 # Generated git properties for actuator

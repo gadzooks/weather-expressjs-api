@@ -91,7 +91,8 @@ describe('basic routes', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       status: 'UP',
-      runtime: 'cloudflare-workers'
+      runtime: 'cloudflare-workers',
+      build: { commit: null, builtAt: null, changes: [] }
     });
   });
 
@@ -120,6 +121,20 @@ describe('GET /forecasts/real', () => {
     const second = await request('/forecasts/real');
     expect(await second.json()).toEqual(body);
     expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS); // no new calls
+  });
+
+  it('says when the forecast was fetched, and keeps it while cached', async () => {
+    mockVisualCrossing();
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(t0);
+    type Body = { data: { fetchedAt?: number } };
+
+    const first = (await (await request('/forecasts/real')).json()) as Body;
+    expect(first.data.fetchedAt).toBe(t0);
+
+    now.mockReturnValue(t0 + 30 * 60_000);
+    const second = (await (await request('/forecasts/real')).json()) as Body;
+    expect(second.data.fetchedAt).toBe(t0); // the cached body's fetch time
   });
 
   it('serves a warm hit straight from the cache, even on Pacific evenings', async () => {
@@ -201,16 +216,21 @@ describe('GET /forecasts/real', () => {
     );
 
     const first = (await (await request('/forecasts/real')).json()) as {
-      data: { locations: { allIds: string[] } };
+      data: { locations: { allIds: string[] }; fetchedAt?: number };
     };
     expect(first.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS - 1);
+    expect(first.data.fetchedAt).toBeLessThanOrEqual(Date.now());
     expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS);
 
     failSeattle = false;
+    const t0 = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(t0 + 60_000);
     const second = (await (await request('/forecasts/real')).json()) as {
-      data: { locations: { allIds: string[] } };
+      data: { locations: { allIds: string[] }; fetchedAt?: number };
     };
     expect(second.data.locations.allIds).toHaveLength(TOTAL_LOCATIONS);
+    // Seattle is new, the rest are reused: it reports the oldest
+    expect(second.data.fetchedAt).toBeLessThanOrEqual(t0);
     // Only Seattle was fetched again; the rest came from the partial-build entry
     expect(fetchSpy).toHaveBeenCalledTimes(TOTAL_LOCATIONS + 1);
   });

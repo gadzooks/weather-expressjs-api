@@ -14,6 +14,7 @@ import forecasts from './routes/forecasts';
 import wta from './routes/wta';
 import passes from './routes/passes';
 import session from './routes/session';
+import { buildInfo } from './buildInfo';
 
 const app = new Hono<AppEnv>();
 
@@ -32,7 +33,9 @@ app.get('/health', (c) =>
   c.json({
     status: 'UP',
     runtime: 'cloudflare-workers',
-    environment: c.env.ENVIRONMENT
+    environment: c.env.ENVIRONMENT,
+    // Deployed commit and latest changes (the app's Settings → About)
+    build: buildInfo
   })
 );
 

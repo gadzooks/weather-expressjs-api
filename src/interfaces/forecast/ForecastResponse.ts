@@ -10,6 +10,12 @@ export interface ForecastResponse {
   forecasts: ForecastsById;
   alertsById: AlertsById;
   allAlertIds: string[];
+  /**
+   * When the oldest forecast in this response was fetched from Visual
+   * Crossing (ms since epoch). Set by the Worker's full build; a cached
+   * response keeps it, so it says how fresh the data really is.
+   */
+  fetchedAt?: number;
 }
 
 export interface RegionsById {

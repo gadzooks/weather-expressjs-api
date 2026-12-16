@@ -53,6 +53,9 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # The latest changes go into GET /health (scripts/write-build-info.mjs)
+          fetch-depth: 20
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -65,6 +68,9 @@ jobs:
           corepack enable
           corepack prepare yarn@4.12.0 --activate
           yarn install --frozen-lockfile
+
+      - name: Record build info
+        run: node scripts/write-build-info.mjs
 
       - name: Typecheck Worker
         run: yarn cf:typecheck
