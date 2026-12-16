@@ -22,6 +22,7 @@ export default defineConfig({
       miniflare: {
         bindings: {
           VC_API_KEY: 'test-key',
+          WSDOT_ACCESS_CODE: 'test-wsdot-code',
           // Turnstile's always-pass test secret; siteverify is mocked anyway
           TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
           SESSION_SIGNING_KEY: 'test-signing-key'
