@@ -89,6 +89,17 @@ text (wrangler module rules) and parses it with `regionParser`.
 | `GET /forecasts/point/real?lat=&lon=[&hours=0]` | session | Any coordinates (see below) |
 | `POST /forecasts/clear` | session | Clears this data center's cache entries |
 | `GET /api/wta/reports` | session | WTA trip reports (cached 30 min) |
+| `GET /passes` | session | WSDOT mountain pass conditions (cached 10 min; 503 without `WSDOT_ACCESS_CODE`) |
+
+### Pass conditions (`/passes`)
+
+`src/api/wsdot/passConditionsClient.ts` calls WSDOT's Traveler API
+(`GetMountainPassConditionsAsJson`) with the `WSDOT_ACCESS_CODE` secret and
+normalizes every pass to `PassCondition` (`src/interfaces/passes`): `{id,
+name, elevationFt, temperatureF, weather, roadCondition, restrictions:
+[{direction, text}], travelAdvisory, updatedAt}`. Response: `{data: {passes,
+fetchedAt}}`. The access code is in the upstream URL, so never log that URL.
+Which passes belong to which region is up to the frontend.
 
 ### Point forecasts (`/forecasts/point/real`)
 
@@ -168,7 +179,8 @@ Locations hold `alertIds` that reference `alertsById`. Daily forecasts carry
 ## Secrets
 
 Per environment with `npx wrangler secret put <NAME> --env <staging|prod>`:
-`VC_API_KEY`, `TURNSTILE_SECRET_KEY`, `SESSION_SIGNING_KEY`. For `yarn dev`,
+`VC_API_KEY`, `TURNSTILE_SECRET_KEY`, `SESSION_SIGNING_KEY`,
+`WSDOT_ACCESS_CODE` (free, https://wsdot.wa.gov/traffic/api/). For `yarn dev`,
 put them in `.dev.vars` (git-ignored; see `.dev.vars.example`). Never print
 secret values.
 

@@ -12,6 +12,7 @@ import {
 import geo from './routes/geo';
 import forecasts from './routes/forecasts';
 import wta from './routes/wta';
+import passes from './routes/passes';
 import session from './routes/session';
 
 const app = new Hono<AppEnv>();
@@ -47,7 +48,13 @@ app.route('/auth', session);
 
 // API routes need a session when AUTH_MODE = "required" (/, /health and
 // /auth/session stay open)
-for (const path of ['/geo', '/geo/*', '/forecasts/*', '/api/wta/*']) {
+for (const path of [
+  '/geo',
+  '/geo/*',
+  '/forecasts/*',
+  '/api/wta/*',
+  '/passes'
+]) {
   app.use(path, requireSession);
 }
 
@@ -68,5 +75,6 @@ app.use(
 app.route('/geo', geo);
 app.route('/forecasts', forecasts);
 app.route('/api/wta', wta);
+app.route('/passes', passes);
 
 export default app;

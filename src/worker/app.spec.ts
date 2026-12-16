@@ -439,6 +439,67 @@ describe('GET /api/wta/reports', () => {
   });
 });
 
+describe('GET /passes', () => {
+  const wsdotPass = {
+    DateUpdated: '/Date(1797375638000-0800)/',
+    MountainPassId: 11,
+    MountainPassName: 'Snoqualmie Pass I-90',
+    RestrictionOne: {
+      RestrictionText: 'No restrictions',
+      TravelDirection: 'Eastbound'
+    },
+    RoadCondition: 'Bare and wet',
+    TemperatureInFahrenheit: 33,
+    TravelAdvisoryActive: true,
+    WeatherCondition: 'Overcast'
+  };
+
+  it('needs a session', async () => {
+    expect((await request('/passes', { auth: false })).status).toBe(401);
+  });
+
+  it('fetches from WSDOT once, then serves from the edge cache', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json([wsdotPass]));
+    for (let i = 0; i < 2; i++) {
+      const res = await request('/passes');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toContain('private');
+      const { data } = (await res.json()) as {
+        data: { passes: { id: number; roadCondition: string }[] };
+      };
+      expect(data.passes).toMatchObject([
+        { id: 11, roadCondition: 'Bare and wet' }
+      ]);
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toContain(
+      'AccessCode=test-wsdot-code'
+    );
+  });
+
+  it('502s without the access code when WSDOT fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response('denied', { status: 401 })
+    );
+    const res = await request('/passes');
+    expect(res.status).toBe(502);
+    const body = await res.text();
+    expect(body).toContain('HTTP 401');
+    expect(body).not.toContain('test-wsdot-code');
+    expect(JSON.stringify(error.mock.calls)).not.toContain('test-wsdot-code');
+  });
+
+  it('503s when no access code is set', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const res = await request('/passes', {}, { WSDOT_ACCESS_CODE: '' });
+    expect(res.status).toBe(503);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('middleware', () => {
   it('sets CORS headers only for allowed origins', async () => {
     const allowed = await request('/health', {

@@ -6,6 +6,8 @@ export interface Env {
   /** Part of every edge-cache key; bump to invalidate globally */
   CACHE_VERSION?: string;
   VC_API_KEY?: string; // secret
+  /** WSDOT Traveler API access code, for GET /passes */
+  WSDOT_ACCESS_CODE?: string; // secret
 
   /** "required": API routes need a session token; "off" (default): open */
   AUTH_MODE?: string;
