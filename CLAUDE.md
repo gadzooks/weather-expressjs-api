@@ -130,7 +130,8 @@ point entries; they expire by TTL.
    `TURNSTILE_SECRET_KEY`) and checks the hostname against `TURNSTILE_HOSTNAMES`
    or else the hostnames in `ALLOWED_ORIGINS`.
 3. It returns a stateless token `base64url({sid,exp}).base64url(HMAC)` signed
-   with `SESSION_SIGNING_KEY` (default TTL 60 min).
+   with `SESSION_SIGNING_KEY` (TTL `SESSION_TTL_MINUTES`: default 60 min,
+   24 h on staging).
 4. The client sends `Authorization: Bearer <token>`. On a 401 it gets a new
    session and retries once.
 
