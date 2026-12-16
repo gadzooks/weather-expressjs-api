@@ -135,6 +135,13 @@ export function createForecastService(
       fetcher,
       FETCH_CONCURRENCY
     );
+    // Some locations may come from an earlier partial build: report the
+    // oldest, so the app never shows the data as fresher than it is
+    if (built.size > 0) {
+      response.fetchedAt = Math.min(
+        ...[...built.values()].map((entry) => entry.cachedAt)
+      );
+    }
     if (built.size > 0 && built.size < TOTAL_LOCATIONS) {
       await cache.set<PartialBuild>(
         PARTIAL_BUILD_KEY,
