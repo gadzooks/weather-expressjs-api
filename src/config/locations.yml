@@ -104,8 +104,9 @@ bellingham area:
 san juan islands:
   region: sound_islands
   description: 'San Juan'
-  latitude: 48.595350
-  longitude: -122.653470
+  # Friday Harbor
+  latitude: 48.5343
+  longitude: -123.0171
   sub_region: '7e0a6ce03ba1204d6bd3fdf64d3ad805'
 
 # seattle tacoma area:
@@ -139,8 +140,9 @@ sunrise:
 carbon_river:
   region: mt_rainier
   description: 'Mowich'
-  latitude: 46.975021
-  longitude: -121.812600
+  # Mowich Lake, ~4,900 ft
+  latitude: 46.9328
+  longitude: -121.8633
   sub_region: 'cbe4acbaa2c01f9a5dbf4deece4e6ad9'
 
 paradise:
@@ -152,7 +154,8 @@ paradise:
 
 cayuse pass:
   region: mt_rainier
-  description: 'Stevens Canyon'
+  # The point is at Cayuse Pass
+  description: 'Cayuse Pass'
   latitude: 46.867905
   longitude: -121.538701
   sub_region: 'cc329f21ff637826168e61bc9db77d65'
@@ -160,8 +163,9 @@ cayuse pass:
 mt_loop_hwy:
   region: north_cascades
   description: 'Mt. Loop Hwy'
-  latitude: 48.094116
-  longitude: -121.961362
+  # Big Four Ice Caves trailhead, ~1,800 ft
+  latitude: 48.0658
+  longitude: -121.5109
   sub_region: '6194b417d1ae41b1ecd0d297b3fd2dea'
 
 methow_sawtooth:
@@ -174,8 +178,9 @@ methow_sawtooth:
 mt_baker:
   region: north_cascades
   description: 'Mt. Baker'
-  latitude: 48.777336
-  longitude: -121.814500
+  # Heather Meadows, ~4,400 ft (not the summit)
+  latitude: 48.8541
+  longitude: -121.6860
   sub_region: '5674705352f9b856f2df1da7cbb8e0b1'
 
 hwy_20:
@@ -195,8 +200,9 @@ pasayetan:
 hood_canal:
   region: olympic_np
   description: 'Hood Canal'
-  latitude: 47.624825
-  longitude:  -122.945855
+  # Dosewallips State Park
+  latitude: 47.6880
+  longitude: -122.9010
   sub_region: 'bfbc0abe0fd04783aaad717ea2699866'
 
 kitsap:
@@ -215,7 +221,8 @@ pacific_coast:
 
 northern_coast:
   region: olympic_np
-  description: 'Northern Coast'
+  # WTA calls the area Northern Coast; the point is near Hurricane Ridge, ~5,000 ft
+  description: 'Hurricane Ridge'
   latitude: 47.9766
   longitude:  -123.5178
   sub_region: 'e4421728558408ef04e0a46afb2aa7ea'
@@ -230,8 +237,9 @@ north_bend:
 snowqualmie_pass:
   region: snowqualmie_region
   description: 'Snowqualmie'
-  latitude: 47.396170
-  longitude:  -121.399756
+  # The pass summit, ~3,000 ft
+  latitude: 47.4245
+  longitude: -121.4131
   sub_region: '5d45ee6e4b5b077d069382b6aac9d388'
 
 teanaway:
