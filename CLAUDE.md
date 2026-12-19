@@ -43,12 +43,15 @@ yarn test:coverage
 yarn tsc -p tsconfig.json # Typecheck the shared core (what CI's test job runs)
 yarn cf:typecheck         # Typecheck the Worker (tsconfig.worker.json)
 yarn cf:test              # Vitest in workerd: Worker integration tests (*.spec.ts)
+yarn cf:test:coverage     # The same, with the coverage floor CI enforces
 npx wrangler deploy --dry-run --env staging   # Bundle without deploying
 ```
 
 Before committing, run: `yarn lint`, `yarn test`, `yarn cf:typecheck`,
 `yarn cf:test`, and the staging/prod dry runs. The pre-commit hook runs
-lint-staged, `yarn test` and `yarn cf:typecheck`.
+lint-staged, `yarn test` and `yarn cf:typecheck`; the pre-push hook runs
+`yarn cf:test`. CI enforces coverage floors (`jest.config.js`,
+`vitest.config.mts`).
 
 ## Layout
 
@@ -201,6 +204,9 @@ the account) and `CLOUDFLARE_ACCOUNT_ID`, stored in the GitHub environments
 - Bot Fight Mode is on for the zone and challenges curl from cloud IPs
   (GitHub runners). The CI smoke test then falls back to checking the deployed
   version through the Cloudflare API.
-- The master ruleset requires the `test` and `security` checks and a PR.
+- The master ruleset requires a PR with the `test` and `security` checks,
+  but repo admins bypass it and push directly. Every push to master runs CI
+  and deploys to staging; prod deploys the last successful staging commit
+  (see docs/CI-CD.md).
 - The old AWS stacks (`weather-expressjs-{dev,qa,prod}`) are still deployed but
   unused. Tear them down with `sam delete` when no longer needed.
