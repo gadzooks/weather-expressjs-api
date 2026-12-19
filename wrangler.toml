@@ -61,7 +61,7 @@ routes = [
 [env.staging.vars]
 ENVIRONMENT = "staging"
 CACHE_TTL_HOURS = "12"
-CACHE_VERSION = "v1"
+CACHE_VERSION = "v2"
 ALLOWED_ORIGINS = "https://beta-weather-react.onrender.com,https://dev-weather-react.onrender.com,http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173,http://localhost:5174"
 AUTH_MODE = "required"
 # 24 h: the web app keeps its session in localStorage, so the 10-15 s
@@ -92,7 +92,7 @@ routes = [
 [env.prod.vars]
 ENVIRONMENT = "prod"
 CACHE_TTL_HOURS = "3"
-CACHE_VERSION = "v1"
+CACHE_VERSION = "v2"
 ALLOWED_ORIGINS = "https://weather.weekendwanderings.com,https://weather-react.onrender.com"
 AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
