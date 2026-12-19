@@ -5,5 +5,16 @@ module.exports = {
   testEnvironment: 'node',
   testMatch: ['**/*.test.ts'],
   testPathIgnorePatterns: ['/node_modules/'],
-  collectCoverageFrom: ['src/**/*.ts', '!src/**/*.test.ts', '!src/**/*.spec.ts'],
+  // src/worker is covered by Vitest (vitest.config.mts); interfaces are types.
+  collectCoverageFrom: [
+    'src/**/*.ts',
+    '!src/worker/**',
+    '!src/interfaces/**',
+    '!src/**/*.test.ts',
+    '!src/**/*.spec.ts',
+  ],
+  // Floor at the current coverage, rounded down. Raise it as tests are added.
+  coverageThreshold: {
+    global: { statements: 70, branches: 65, functions: 69, lines: 71 },
+  },
 };

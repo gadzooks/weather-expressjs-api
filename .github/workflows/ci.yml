@@ -1,10 +1,13 @@
 name: CI
 
+# Runs on pull requests (Dependabot; the ruleset requires `test` and
+# `security`) and is called by deploy-worker.yml before every staging deploy.
 on:
   pull_request:
     branches:
       - master
       - main
+  workflow_call:
 
 jobs:
   test:
@@ -33,7 +36,7 @@ jobs:
       - name: Typecheck shared code
         run: yarn tsc -p tsconfig.json
 
-      - name: Run tests with coverage
+      - name: Run tests with coverage (fails below the floor in jest.config.js)
         run: yarn test:coverage
 
   security:
@@ -94,8 +97,8 @@ jobs:
       - name: Typecheck Worker
         run: yarn cf:typecheck
 
-      - name: Test Worker
-        run: yarn cf:test
+      - name: Test Worker with coverage (fails below the floor in vitest.config.mts)
+        run: yarn cf:test:coverage
 
       - name: Bundle Worker (dry run, staging and prod)
         run: |

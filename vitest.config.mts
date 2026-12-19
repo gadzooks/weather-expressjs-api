@@ -31,6 +31,14 @@ export default defineConfig({
     })
   ],
   test: {
-    include: ['src/worker/**/*.spec.ts']
+    include: ['src/worker/**/*.spec.ts'],
+    // `yarn cf:test:coverage`. Istanbul is the only provider that works in
+    // workerd. Floor at the current coverage, rounded down.
+    coverage: {
+      provider: 'istanbul',
+      include: ['src/worker/**'],
+      exclude: ['**/*.spec.ts'],
+      thresholds: { statements: 90, branches: 77, functions: 94, lines: 90 }
+    }
   }
 });
