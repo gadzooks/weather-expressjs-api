@@ -25,12 +25,12 @@
   },
   "dependencies": {
     "cheerio": "^1.2.0",
-    "hono": "^4.13.23",
+    "hono": "^4.13.27",
     "js-yaml": "^5.6.0"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.11.3",
-    "@cloudflare/workers-types": "^5.20261209.1",
+    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@eslint/js": "^9.39.5",
     "@types/jest": "^30.0.0",
     "@types/js-yaml": "^4.0.9",
@@ -42,12 +42,12 @@
     "husky": "^9.1.7",
     "jest": "^30.5.2",
     "lint-staged": "^16.4.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "ts-jest": "^29.4.15",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.1.0",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.0"
   },
   "resolutions": {
     "tar@npm:^7.5.2": "^8.0.2",
