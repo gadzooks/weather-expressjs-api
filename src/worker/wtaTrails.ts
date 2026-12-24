@@ -15,6 +15,11 @@
 // requests at a time, within MAX_FETCHES. A report not looked up yet has no
 // `trails` field, so the app can tell "not yet" from "none". Nothing is
 // stored when WTA fails, so it's tried again on the next request.
+//
+// Each trail also gets `terrain` from wta:terrain:<slug> (the nightly job's,
+// src/terrain/entry.ts) as the response is built: one read per hike, and
+// only for a good match. Trails are stored without it, since the job may
+// work a hike out after its reports are stored.
 
 import {
   fetchHike,
@@ -22,7 +27,8 @@ import {
   HikeRef,
   isReportId
 } from '../api/wta/wtaTrails';
-import { Trail, TripReport } from '../interfaces/wta/TripReport';
+import { Trail, TrailTerrain, TripReport } from '../interfaces/wta/TripReport';
+import { TerrainEntry, terrainKey } from '../terrain/entry';
 
 /** Reports per /api/wta/trails request */
 export const MAX_IDS = 10;
@@ -57,6 +63,44 @@ async function readJson<T>(kv: KVNamespace, key: string): Promise<T | null> {
     console.error('WTA KV read failed:', key, err);
     return null;
   }
+}
+
+/** What the app gets of a terrain entry: only a good match */
+export function trailTerrain(
+  entry: TerrainEntry | null
+): TrailTerrain | undefined {
+  if (entry?.verdict !== 'good' || entry.lengthMi === undefined) return;
+  return {
+    lengthMi: entry.lengthMi,
+    along: (entry.along || [])
+      .filter((a) => a.mi >= 0.1 && !a.name.startsWith('('))
+      .slice(0, 3)
+      .map((a) => a.name),
+    ...(entry.exposure && { exposure: entry.exposure })
+  };
+}
+
+/** The trails, each with its terrain where the job has found it */
+async function withTerrain(
+  lists: Trail[][],
+  kv: KVNamespace
+): Promise<Trail[][]> {
+  const slugs = [...new Set(lists.flat().map((t) => t.slug))];
+  const terrain = new Map<string, TrailTerrain>();
+  await Promise.all(
+    slugs.map(async (slug) => {
+      const found = trailTerrain(
+        await readJson<TerrainEntry>(kv, terrainKey(slug))
+      );
+      if (found) terrain.set(slug, found);
+    })
+  );
+  return lists.map((trails) =>
+    trails.map((t) => {
+      const found = terrain.get(t.slug);
+      return found ? { ...t, terrain: found } : t;
+    })
+  );
 }
 
 /** Looks up reports' trails, sharing one fetch budget and hike lookups */
@@ -132,10 +176,16 @@ export async function addStoredTrails(
   reports: TripReport[],
   kv: KVNamespace
 ): Promise<TripReport[]> {
-  const found = await readStored(
+  const stored = await readStored(
     reports.map((r) => r.id),
     kv
   );
+  const ids = [...stored.keys()];
+  const lists = await withTerrain(
+    ids.map((id) => stored.get(id) as Trail[]),
+    kv
+  );
+  const found = new Map(ids.map((id, i) => [id, lists[i]]));
   return reports.map((r) => {
     const trails = found.get(r.id);
     return trails ? { ...r, trails } : r;
@@ -162,5 +212,10 @@ export async function trailsFor(
       if (trails) found.set(id, trails);
     });
   }
-  return Object.fromEntries(found);
+  const done = [...found.keys()];
+  const lists = await withTerrain(
+    done.map((id) => found.get(id) as Trail[]),
+    kv
+  );
+  return Object.fromEntries(done.map((id, i) => [id, lists[i]]));
 }

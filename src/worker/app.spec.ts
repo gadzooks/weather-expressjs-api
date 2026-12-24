@@ -597,6 +597,62 @@ describe('GET /api/wta/reports: trails (KV)', () => {
     expect(calls).toEqual([]);
   });
 
+  it('adds terrain from the job to good matches, without storing it', async () => {
+    mockWta(3);
+    const exposure = {
+      exposedMi: 2.63,
+      exposedShare: 0.74,
+      crossesMi: 0.14,
+      startHa: 40.8,
+      startHaByAspect: { S: 16.3, SW: 8.8 },
+      startFt: [3564, 6232]
+    };
+    await env.WTA!.put(
+      `wta:terrain:${slug(0)}`,
+      JSON.stringify({
+        v: 2,
+        verdict: 'good',
+        startM: 19,
+        lengthMi: 3.6,
+        topFt: 4412,
+        along: [
+          { name: 'Snow Lake Trail', mi: 3.3 },
+          { name: '(unnamed path)', mi: 0.2 },
+          { name: 'Rock Creek Trail', mi: 0.2 },
+          { name: 'Wright Mountain Trail', mi: 0.05 }
+        ],
+        exposure,
+        computedAt: '2026-12-24T09:32:14.599Z'
+      })
+    );
+    await env.WTA!.put(
+      `wta:terrain:${slug(1)}`,
+      JSON.stringify({ v: 2, verdict: 'unconfirmed', startM: 5, lengthMi: 6 })
+    );
+    const terrain = {
+      lengthMi: 3.6,
+      along: ['Snow Lake Trail', 'Rock Creek Trail'],
+      exposure
+    };
+
+    const trails = await trailsOf(await trailsFor(ids(0, 3)));
+    expect(trails[reportId(0)][0].terrain).toEqual(terrain);
+    expect(trails[reportId(1)][0].terrain).toBeUndefined();
+    expect(trails[reportId(2)][0].terrain).toBeUndefined();
+    // The stored report has no terrain: it's read fresh each time
+    const stored = await env.WTA!.get<Trail[]>(
+      `wta:report:${reportId(0)}`,
+      'json'
+    );
+    expect(stored![0].terrain).toBeUndefined();
+
+    const listed = await reportsOf(
+      await request(`/api/wta/reports?region=r${region}`)
+    );
+    expect(listed[0].trails![0].terrain).toEqual(terrain);
+    expect(listed[1].trails![0].terrain).toBeUndefined();
+  });
+
   it('/trails takes 1 to MAX_IDS trip report ids', async () => {
     mockWta(0);
     expect((await request('/api/wta/trails')).status).toBe(400);

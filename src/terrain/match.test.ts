@@ -215,6 +215,14 @@ describe('39 WTA hikes (OSM and elevations saved 2026-12-24)', () => {
     }
   );
 
+  it("keeps a summer page off a winter route (Mount Ellinor's chute)", async () => {
+    const f = fixtures.find((x) => x.hike.slug === 'mount-ellinor');
+    const m = await matchHike(f!.hike, f!.ways, f!.elevationFt);
+    const winter = m.along?.find((a) => /winter/i.test(a.name));
+    expect(winter?.mi ?? 0).toBeLessThan(0.1);
+    expect(m.lengthMi).toBeGreaterThan(2.9);
+  });
+
   it('matches at least 85% of them', async () => {
     let good = 0;
     for (const f of fixtures) {

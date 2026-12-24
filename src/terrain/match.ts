@@ -9,7 +9,10 @@
 //   - the route must use a trail named for the hike (nameFit), or it is
 //     "unconfirmed": shape alone picked the wrong trail for 9 of 39 hikes.
 //   - a winter route (WTA's snowshoe pages) must use a way named or tagged
-//     for winter: the summer trail may not be the way in snow.
+//     for winter: the summer trail may not be the way in snow. Other pages
+//     describe the summer route, so for them a way named for winter costs as
+//     much as another branch's trail (Mount Ellinor's winter chute). Not
+//     ski tags: summer trails near ski areas carry them (Kendall Katwalk).
 //   - "good": close to WTA's trailhead, high point and length.
 
 import { distanceM, LatLon, M_PER_MI } from './geo';
@@ -136,8 +139,8 @@ class Queue {
   }
 }
 
-const isWinterWay = (w: OsmWay) =>
-  /winter|snowshoe/i.test(w.tags?.name || '') || !!w.tags?.['piste:type'];
+const winterNamed = (w: OsmWay) => /winter|snowshoe/i.test(w.tags?.name || '');
+const isWinterWay = (w: OsmWay) => winterNamed(w) || !!w.tags?.['piste:type'];
 
 export async function matchHike(
   hike: HikeFacts,
@@ -187,7 +190,10 @@ export async function matchHike(
   if (!starts.length) starts.push([nearest, nearestM]);
 
   // Shortest paths by cost; `dist` is the real length along them
-  const fits = near.map((w) => nameFit(hike.name, w.tags?.name));
+  const summer = !isWinterRoute(hike.slug, hike.name);
+  const fits = near.map((w): NameFit =>
+    summer && winterNamed(w) ? 'other-branch' : nameFit(hike.name, w.tags?.name)
+  );
   const limitM = hike.oneWayMi * M_PER_MI * REACH;
   const cost = new Map<number, number>();
   const dist = new Map<number, number>();
@@ -270,7 +276,7 @@ export async function matchHike(
   const lengthErr = Math.abs(lengthMi - hike.oneWayMi) / hike.oneWayMi;
   const endsOnTop = topFt - (elev.get(end) as number) <= SUMMIT.endBelowTopFt;
   const winterOk =
-    !isWinterRoute(hike.slug, hike.name) ||
+    summer ||
     wayIds.some((id) => isWinterWay(near.find((w) => w.id === id) as OsmWay));
 
   let verdict: Verdict;
