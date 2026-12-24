@@ -1,7 +1,8 @@
 // The terrain job (weather-react docs/AVALANCHE-TERRAIN-PLAN.md, T4): for
 // each hike in Workers KV (wta:hike:<slug>, the hikes trip reports have
 // named) without wta:terrain:<slug>, find its route in OSM (matchHike) and
-// store the result. Run nightly by .github/workflows/terrain.yml; by hand:
+// store the result, with the route's avalanche exposure (exposure.ts) for a
+// good match. Run nightly by .github/workflows/terrain.yml; by hand:
 //
 //   npx esbuild scripts/terrain/run.ts --bundle --platform=node \
 //     --outfile=<tmp>/terrain.js
@@ -25,12 +26,41 @@ import {
   terrainKey,
   terrainSlug
 } from '../../src/terrain/entry';
+import { fetchCanopy, latestCanopyYear } from '../../src/terrain/canopy';
+import {
+  Exposure,
+  MAX_REACH_M,
+  routeExposure
+} from '../../src/terrain/exposure';
+import { loadGrid, RouteTooBig } from '../../src/terrain/grid';
 import { HikeFacts, matchHike, RouteMatch } from '../../src/terrain/match';
 import { fetchPaths } from '../../src/terrain/overpass';
 import { terrainElevation } from '../../src/terrain/terrarium';
 
 /** Hikes per Overpass request */
 const GROUP = 5;
+/** Elevation tiles for slopes: ~6.5 m cells */
+const SLOPE_ZOOM = 14;
+
+/** A good route's exposure; undefined when it is too big to work out */
+async function exposureOf(
+  match: RouteMatch,
+  canopyYear: () => Promise<number>
+): Promise<{ exposure: Exposure; canopyYear: number } | undefined> {
+  if (match.verdict !== 'good' || !match.route) return undefined;
+  try {
+    const grid = await loadGrid(match.route, MAX_REACH_M, SLOPE_ZOOM);
+    const year = await canopyYear();
+    const canopy = await fetchCanopy(grid, year);
+    return {
+      exposure: routeExposure(grid, canopy, match.route),
+      canopyYear: year
+    };
+  } catch (err) {
+    if (err instanceof RouteTooBig) return undefined;
+    throw err;
+  }
+}
 
 interface Args {
   env: string;
@@ -133,6 +163,13 @@ async function main() {
   }
 
   const elevation = terrainElevation(12);
+  let year: Promise<number> | undefined;
+  const canopyYear = () => {
+    year ??= latestCanopyYear();
+    year.catch(() => (year = undefined)); // ask again for the next hike
+    return year;
+  };
+  let exposureFailed = 0;
   const now = new Date();
   const puts: {
     key: string;
@@ -155,19 +192,31 @@ async function main() {
     }
     for (const hike of group) {
       let match: RouteMatch;
+      let exposure: Awaited<ReturnType<typeof exposureOf>>;
       try {
         match = await matchHike(hike, ways, elevation);
       } catch (err) {
         console.log(`${hike.slug}: ${err}; next time`);
         continue;
       }
-      const entry = entryFor(match, hike.oneWayMi, now);
+      try {
+        exposure = await exposureOf(match, canopyYear);
+      } catch (err) {
+        exposureFailed += 1;
+        console.log(`${hike.slug}: exposure failed (${err}); next time`);
+        continue;
+      }
+      const entry = entryFor(match, hike.oneWayMi, now, exposure);
       counts[entry.verdict] = (counts[entry.verdict] || 0) + 1;
       const trails = (entry.along || [])
         .slice(0, 3)
         .map((a) => `${a.name} ${a.mi} mi`);
+      const e = entry.exposure;
+      const exposed = e
+        ? ` | exposed ${Math.round(e.exposedShare * 100)}%, ${e.startHa} ha`
+        : '';
       console.log(
-        `${entry.verdict.padEnd(11)} ${hike.slug}: ${trails.join('; ')}`
+        `${entry.verdict.padEnd(11)} ${hike.slug}: ${trails.join('; ')}${exposed}`
       );
       puts.push({
         key: terrainKey(hike.slug),
@@ -191,8 +240,10 @@ async function main() {
     wrangler(args.env, ['bulk', 'put', file]);
     console.log(`Wrote ${puts.length} entries to ${args.env}`);
   }
-  // Every Overpass request failed: tell the workflow
+  // Every Overpass request, or every exposure, failed: tell the workflow
   if (hikes.length && failedGroups === Math.ceil(hikes.length / GROUP))
+    process.exit(1);
+  if (exposureFailed && !puts.some((p) => p.value.includes('"exposure"')))
     process.exit(1);
 }
 

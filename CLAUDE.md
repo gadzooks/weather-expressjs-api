@@ -139,6 +139,12 @@ hike. Tests run on 39 real hikes saved in `src/terrain/__fixtures__/
 hikes.json.gz` (each hike's verdict and main trail is pinned in
 `match.test.ts`); rebuild it with `scripts/terrain/makeFixtures.ts` (see its
 header) after changing how far the search reaches.
+For a good match, `exposure.ts` (`routeExposure`) finds open steep slopes
+that could send a slide onto the route: zoom-14 elevation (`grid.ts`) and
+USDA Forest Service tree canopy (`canopy.ts`, GeoPlatform image service, CC
+BY 4.0). It finds terrain; it never shows a route is safe (it misses some,
+e.g. Lake 22). Check changes to it with `scripts/terrain/exposureCheck.ts`
+(see its header) against the hand-kept classes.
 `scripts/terrain-prototype/` is the throwaway prototype.
 
 The job: `scripts/terrain/run.ts`, nightly in `.github/workflows/terrain.yml`

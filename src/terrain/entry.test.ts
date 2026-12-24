@@ -40,6 +40,28 @@ describe('entryFor', () => {
     });
   });
 
+  it('keeps the exposure', () => {
+    const exposure = {
+      exposedMi: 1.2,
+      exposedShare: 0.4,
+      crossesMi: 0.1,
+      startHa: 12.5,
+      startHaByAspect: { N: 10, NE: 2.5 },
+      startFt: [4200, 5600] as [number, number]
+    };
+    const entry = entryFor(
+      { verdict: 'good', startM: 12, lengthMi: 3 },
+      3,
+      now,
+      {
+        exposure,
+        canopyYear: 2025
+      }
+    );
+    expect(entry.exposure).toEqual(exposure);
+    expect(entry.canopyYear).toBe(2025);
+  });
+
   it('stores a hike without a route, and without a length', () => {
     expect(
       entryFor({ verdict: 'no-path', startM: 900 }, undefined, now)

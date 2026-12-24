@@ -11,7 +11,7 @@ const SIZE = 256;
 export interface Pixels {
   width: number;
   height: number;
-  /** Bytes per pixel: 3 (RGB) or 4 (RGBA) */
+  /** Bytes per pixel: 1 (grey), 3 (RGB) or 4 (RGBA) */
   bpp: number;
   data: Uint8Array;
 }
@@ -26,7 +26,7 @@ async function inflate(parts: Uint8Array[]): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** Decodes an 8-bit RGB or RGBA PNG, without interlacing */
+/** Decodes an 8-bit grey, RGB or RGBA PNG, without interlacing */
 export async function decodePng(png: Uint8Array): Promise<Pixels> {
   if (ascii(png.subarray(1, 4)) !== 'PNG') throw new Error('Not a PNG');
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
@@ -42,10 +42,10 @@ export async function decodePng(png: Uint8Array): Promise<Pixels> {
       width = view.getUint32(p + 8);
       height = view.getUint32(p + 12);
       const [depth, colour, , , interlace] = data.subarray(8, 13);
-      if (depth !== 8 || (colour !== 2 && colour !== 6) || interlace) {
+      if (depth !== 8 || ![0, 2, 6].includes(colour) || interlace) {
         throw new Error('Unsupported PNG');
       }
-      bpp = colour === 6 ? 4 : 3;
+      bpp = { 0: 1, 2: 3, 6: 4 }[colour] as number;
     } else if (type === 'IDAT') idat.push(data);
     else if (type === 'IEND') break;
     p += 12 + len;
