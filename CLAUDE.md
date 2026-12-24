@@ -149,9 +149,11 @@ e.g. Lake 22). Check changes to it with `scripts/terrain/exposureCheck.ts`
 
 The job: `scripts/terrain/run.ts`, nightly in `.github/workflows/terrain.yml`
 (staging only). It writes `wta:terrain:<slug>` (`src/terrain/entry.ts`) for
-hikes in KV without one, through wrangler. It borrows the qa environment's
-deploy token with `deployment: false`: a deployment record would count as a
-staging deploy for the prod gate in deploy-worker.yml.
+hikes in KV without one, through wrangler. It runs in the qa environment
+with `deployment: false` (a deployment record would count as a staging
+deploy for the prod gate in deploy-worker.yml) and needs that environment's
+`CLOUDFLARE_KV_TOKEN` (Workers KV Storage · Edit); the deploy token has no
+KV access. Without the secret it skips with a notice.
 
 ### Point forecasts (`/forecasts/point/real`)
 
