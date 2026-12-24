@@ -40,6 +40,12 @@ export interface Trail {
   topFt: number;
   /** "Elevation Gain" (0 when the page has none) */
   gainFt: number;
+  /**
+   * "Length", one way: half a round trip or loop. Absent when the page
+   * gives none or only an area's total ("miles of trails"), and on hikes
+   * stored before it was read.
+   */
+  oneWayMi?: number;
 }
 
 export interface TripReportResponse {

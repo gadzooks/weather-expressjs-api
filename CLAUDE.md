@@ -22,12 +22,12 @@ M11; the history is in `docs/CLOUDFLARE-MIGRATION.md`.
 
 ## Environments
 
-| | staging | prod |
-|---|---|---|
-| Worker | `weather-cf-staging` | `weather-cf-prod` |
-| URL | `https://staging-weather-api.weekendwanderings.com` | `https://weather-api.weekendwanderings.com` |
-| Deployed by | CI on every push to master (Worker files) | Manual *Deploy Worker* run, approved in GitHub env `production` |
-| Frontend | `dev-weather-react.onrender.com` | `weather.weekendwanderings.com` |
+|             | staging                                             | prod                                                            |
+| ----------- | --------------------------------------------------- | --------------------------------------------------------------- |
+| Worker      | `weather-cf-staging`                                | `weather-cf-prod`                                               |
+| URL         | `https://staging-weather-api.weekendwanderings.com` | `https://weather-api.weekendwanderings.com`                     |
+| Deployed by | CI on every push to master (Worker files)           | Manual _Deploy Worker_ run, approved in GitHub env `production` |
+| Frontend    | `dev-weather-react.onrender.com`                    | `weather.weekendwanderings.com`                                 |
 
 Both are defined in `wrangler.toml` (`[env.staging]`, `[env.prod]`). Vars are
 **not** inherited from the top level by environments, so set each var per env.
@@ -68,7 +68,8 @@ src/
     routes/          geo, forecasts, wta, session
     app.spec.ts      Integration tests (Vitest + @cloudflare/vitest-plugin)
   api/weather/       forecastAssembler (normalization), visualCrossingClient
-  api/wta/           wtaClient (fetch + cheerio)
+  api/wta/           wtaClient (fetch + cheerio), wtaTrails (report and hike pages)
+  terrain/           OSM route matching and elevation for the terrain job
   config/            regions.yml, locations.yml, originList
   interfaces/        Shared types (forecast, geo, cache, wta)
   services/cache/    ResponseCache interface
@@ -81,18 +82,18 @@ text (wrangler module rules) and parses it with `regionParser`.
 
 ## Routes
 
-| Route | Auth | Notes |
-|---|---|---|
-| `GET /`, `GET /health` | public | Health returns `{status, runtime, environment}` |
-| `POST /auth/session` | public, rate-limited (SESSION) | Body `{turnstileToken}` → `{token, expiresAt}` |
-| `GET /geo`, `GET /geo/:regionId` | session | Regions and locations |
-| `GET /forecasts/real` | session | All regions with daily + hourly data |
-| `GET /forecasts/hourly/real` | session | Hourly data from the same cache |
-| `GET /forecasts/location/:locationName/real` | session | One location |
-| `GET /forecasts/point/real?lat=&lon=[&hours=0]` | session | Any coordinates (see below) |
-| `POST /forecasts/clear` | session | Clears this data center's cache entries |
-| `GET /api/wta/reports` | session | WTA trip reports (cached 30 min), each with `trails` (see below) |
-| `GET /passes` | session | WSDOT mountain pass conditions (cached 10 min; 503 without `WSDOT_ACCESS_CODE`) |
+| Route                                           | Auth                           | Notes                                                                           |
+| ----------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------- |
+| `GET /`, `GET /health`                          | public                         | Health returns `{status, runtime, environment}`                                 |
+| `POST /auth/session`                            | public, rate-limited (SESSION) | Body `{turnstileToken}` → `{token, expiresAt}`                                  |
+| `GET /geo`, `GET /geo/:regionId`                | session                        | Regions and locations                                                           |
+| `GET /forecasts/real`                           | session                        | All regions with daily + hourly data                                            |
+| `GET /forecasts/hourly/real`                    | session                        | Hourly data from the same cache                                                 |
+| `GET /forecasts/location/:locationName/real`    | session                        | One location                                                                    |
+| `GET /forecasts/point/real?lat=&lon=[&hours=0]` | session                        | Any coordinates (see below)                                                     |
+| `POST /forecasts/clear`                         | session                        | Clears this data center's cache entries                                         |
+| `GET /api/wta/reports`                          | session                        | WTA trip reports (cached 30 min), each with `trails` (see below)                |
+| `GET /passes`                                   | session                        | WSDOT mountain pass conditions (cached 10 min; 503 without `WSDOT_ACCESS_CODE`) |
 
 ### Pass conditions (`/passes`)
 
@@ -107,7 +108,8 @@ Which passes belong to which region is up to the frontend.
 ### Trails on trip reports (`/api/wta/reports`, `/api/wta/trails`)
 
 For the frontend's avalanche danger on each report. A report's trails
-(`Trail[]`: WTA hike slug, name, trailhead lat/lon, `topFt`, `gainFt`) live
+(`Trail[]`: WTA hike slug, name, trailhead lat/lon, `topFt`, `gainFt`,
+`oneWayMi` when the page gives a length) live
 in **Workers KV** (binding `WTA`, one namespace per env; no id in
 wrangler.toml, so `wrangler deploy` creates it): `wta:report:<id>` →
 `Trail[]` (no expiry; `[]` for none), `wta:hike:<slug>` → `Trail` (90 days).
@@ -117,14 +119,27 @@ wrangler.toml, so `wrangler deploy` creates it): `wta:report:<id>` →
 - `GET /api/wta/trails?ids=a,b` (1 to `MAX_IDS` = 10 trip report ids, else
   400; session; `no-store`) returns `{ data: { trails: { [id]: Trail[] } } }`,
   looking missing reports up from WTA (`src/api/wta/wtaTrails.ts`: the
-  report's "Trails Hiked", then each hike page's JSON-LD geo, Highest Point
-  and Elevation Gain), 3 at a time, at most 40 WTA pages a request. A
+  report's "Trails Hiked", then each hike page's JSON-LD geo, Highest Point,
+  Elevation Gain and Length), 3 at a time, at most 40 WTA pages a request. A
   report WTA couldn't be read for is left out and nothing is stored, so the
   app asks again later. A hike page without coordinates or high point is
   left out of the report's trails and not stored.
 
 The listing's edge-cache entry stays without trails. KV outlives a Vitest
 test, so tests use keys of their own.
+
+### Terrain per hike (`src/terrain`, not in the Worker yet)
+
+For slope direction on each hike (plan: weather-react
+`docs/AVALANCHE-TERRAIN-PLAN.md`). A job, not a route: `matchHike` finds a
+WTA hike's route in OpenStreetMap's paths (`overpass.ts`, Overpass API, ODbL)
+with elevations from AWS Terrain Tiles (`terrarium.ts`); only a `good`
+verdict may be used. `names.ts` decides whether a trail is named for the
+hike. Tests run on 39 real hikes saved in `src/terrain/__fixtures__/
+hikes.json.gz` (each hike's verdict and main trail is pinned in
+`match.test.ts`); rebuild it with `scripts/terrain/makeFixtures.ts` (see its
+header) after changing how far the search reaches.
+`scripts/terrain-prototype/` is the throwaway prototype.
 
 ### Point forecasts (`/forecasts/point/real`)
 

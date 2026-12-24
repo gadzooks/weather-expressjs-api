@@ -7,6 +7,7 @@ import {
   fetchHike,
   fetchTrailsHiked,
   isReportId,
+  oneWayMiles,
   parseHikePage,
   parseTrailsHiked
 } from './wtaTrails';
@@ -50,7 +51,8 @@ describe('parseHikePage', () => {
       lat: 47.4879799075,
       lon: -121.723121166,
       topFt: 3900,
-      gainFt: 3150
+      gainFt: 3150,
+      oneWayMi: 4
     });
     expect(
       parseHikePage(page('hike-mailbox-peak-old-trail'), {
@@ -63,8 +65,17 @@ describe('parseHikePage', () => {
       lat: 47.4674166667,
       lon: -121.67485,
       topFt: 4822,
-      gainFt: 4000
+      gainFt: 4000,
+      oneWayMi: 2.7
     });
+  });
+
+  it('reads the length one way', () => {
+    expect(oneWayMiles('8.0 miles, roundtrip')).toBe(4);
+    expect(oneWayMiles(' 3.5 miles, one-way ')).toBe(3.5);
+    expect(oneWayMiles('1 mile, one-way')).toBe(1);
+    expect(oneWayMiles('12.0 miles of trails')).toBeUndefined();
+    expect(oneWayMiles('')).toBeUndefined();
   });
 
   it('gives null for a hike page without coordinates or high point', () => {

@@ -1,5 +1,5 @@
 // Trails on trip reports: the hikes a report names under "Trails Hiked", and
-// each hike's trailhead and elevations from its WTA page. The frontend uses
+// each hike's trailhead, elevations and length from its WTA page. The frontend uses
 // them to find the avalanche danger where a hike goes. Parsing and fetching
 // only; storing them is the Worker's (src/worker/wtaTrails.ts).
 //
@@ -68,6 +68,21 @@ function feet(text: string): number | undefined {
   return m ? Math.round(Number(m[1])) : undefined;
 }
 
+/**
+ * "8.0 miles, roundtrip" → 4, "3.5 miles, one-way" → 3.5. Undefined for
+ * anything else ("12.0 miles of trails" on an area's page is no one route).
+ * A loop is "roundtrip" too: half of it is about the distance to its far end.
+ */
+export function oneWayMiles(text: string): number | undefined {
+  const m = text
+    .replace(/(\d),(\d)/g, '$1$2')
+    .match(/([\d.]+)\s*miles?\s*,\s*(roundtrip|one-way)/i);
+  if (!m) return undefined;
+  const miles = Number(m[1]);
+  if (!Number.isFinite(miles) || miles <= 0) return undefined;
+  return m[2].toLowerCase() === 'roundtrip' ? miles / 2 : miles;
+}
+
 /** The trailhead and name from the page's schema.org data */
 function placeOf(html: string) {
   const scripts = html.matchAll(
@@ -92,26 +107,28 @@ function placeOf(html: string) {
 }
 
 /**
- * The hike's trailhead, highest point and gain. null when the page has no
+ * The hike's trailhead, highest point, gain and one-way length. null when the page has no
  * coordinates or highest point (some hikes are only a description).
  */
 export function parseHikePage(html: string, ref: HikeRef): Trail | null {
   checkPageType(html, 'hike');
   const place = placeOf(html);
   const $ = cheerio.load(section(html, /<dl class="hike-stats/, /<\/dl>/));
-  const stats: Record<string, number | undefined> = {};
+  const stats: Record<string, string> = {};
   $('.hike-stats__stat').each((_, el) => {
-    stats[$(el).find('dt').text().trim()] = feet($(el).find('dd').text());
+    stats[$(el).find('dt').text().trim()] = $(el).find('dd').text();
   });
-  const topFt = stats['Highest Point'];
+  const topFt = feet(stats['Highest Point'] || '');
   if (!place || topFt === undefined) return null;
+  const oneWayMi = oneWayMiles(stats.Length || '');
   return {
     slug: ref.slug,
     name: place.name || ref.name,
     lat: place.lat,
     lon: place.lon,
     topFt,
-    gainFt: stats['Elevation Gain'] ?? 0
+    gainFt: feet(stats['Elevation Gain'] || '') ?? 0,
+    ...(oneWayMi !== undefined && { oneWayMi })
   };
 }
 
