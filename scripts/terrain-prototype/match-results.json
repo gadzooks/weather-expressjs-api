@@ -1,0 +1,710 @@
+{
+ "tileMB": 10.2,
+ "results": [
+  {
+   "slug": "annette-lake",
+   "name": "Annette Lake",
+   "topFt": 3600,
+   "oneWayMi": 3.75,
+   "startM": 3,
+   "routeMi": 3.6,
+   "routeTopFt": 3669,
+   "topErr": 69,
+   "lenErrPct": -4,
+   "nameMatchPct": 94,
+   "along": [
+    "Annette Lake Trail 3.4mi",
+    "(unnamed path) 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "dirty-harrys-peak",
+   "name": "Dirty Harry's Peak",
+   "topFt": 4662,
+   "oneWayMi": 4.6,
+   "startM": 5,
+   "routeMi": 3.9,
+   "routeTopFt": 4669,
+   "topErr": 7,
+   "lenErrPct": -16,
+   "nameMatchPct": 100,
+   "along": [
+    "Dirty Harry's Peak Trail 3.7mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "franklin-falls",
+   "name": "Franklin Falls",
+   "topFt": 2600,
+   "oneWayMi": 1,
+   "startM": 2,
+   "routeMi": 1,
+   "routeTopFt": 2590,
+   "topErr": -10,
+   "lenErrPct": 0,
+   "nameMatchPct": 100,
+   "along": [
+    "Franklin Falls Trail 1.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "franklin-falls-winter",
+   "name": "Franklin Falls - Winter",
+   "topFt": 2600,
+   "oneWayMi": 1.15,
+   "startM": 3,
+   "routeMi": 1.2,
+   "routeTopFt": 2590,
+   "topErr": -10,
+   "lenErrPct": 0,
+   "nameMatchPct": 78,
+   "along": [
+    "Franklin Falls Trail 0.8mi",
+    "Denny Creek Road 0.2mi",
+    "Wagon Road Trail 0.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "kendall-katwalk",
+   "name": "Kendall Katwalk",
+   "topFt": 5400,
+   "oneWayMi": 6,
+   "startM": 5,
+   "routeMi": 6,
+   "routeTopFt": 5365,
+   "topErr": -35,
+   "lenErrPct": 0,
+   "nameMatchPct": 0,
+   "along": [
+    "Old Cascade Crest Trail 2.7mi",
+    "Commonwealth Basin Trail 2.0mi",
+    "Old Commonwealth Trail 1.1mi"
+   ],
+   "confirmed": false,
+   "verdict": "unconfirmed"
+  },
+  {
+   "slug": "little-si",
+   "name": "Little Si",
+   "topFt": 1550,
+   "oneWayMi": 1.85,
+   "startM": 9,
+   "routeMi": 2,
+   "routeTopFt": 1547,
+   "topErr": -3,
+   "lenErrPct": 7,
+   "nameMatchPct": 100,
+   "along": [
+    "Little Si Trail 2.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mailbox-peak",
+   "name": "Mailbox Peak",
+   "topFt": 4822,
+   "oneWayMi": 5.2,
+   "startM": 5,
+   "routeMi": 2.9,
+   "routeTopFt": 4823,
+   "topErr": 1,
+   "lenErrPct": -45,
+   "nameMatchPct": 79,
+   "along": [
+    "Mailbox Peak Old Trail 1.6mi",
+    "Mailbox Peak Trail 0.5mi",
+    "(unnamed path) 0.4mi"
+   ],
+   "confirmed": true,
+   "verdict": "fair"
+  },
+  {
+   "slug": "mailbox-peak-old-trail",
+   "name": "Mailbox Peak - Old Trail",
+   "topFt": 4822,
+   "oneWayMi": 2.7,
+   "startM": 8,
+   "routeMi": 2.7,
+   "routeTopFt": 4823,
+   "topErr": 1,
+   "lenErrPct": 0,
+   "nameMatchPct": 84,
+   "along": [
+    "Mailbox Peak Old Trail 1.6mi",
+    "Mailbox Peak Trail 0.5mi",
+    "(unnamed path) 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mount-si",
+   "name": "Mount Si",
+   "topFt": 3900,
+   "oneWayMi": 4,
+   "startM": 4,
+   "routeMi": 3.5,
+   "routeTopFt": 3898,
+   "topErr": -2,
+   "lenErrPct": -12,
+   "nameMatchPct": 100,
+   "along": [
+    "Mount Si Trail 3.2mi",
+    "Old Si Trail 0.3mi",
+    "(unnamed path) 0.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mount-si-old-trail",
+   "name": "Mount Si - Old Trail",
+   "topFt": 3980,
+   "oneWayMi": 3.7,
+   "startM": 4,
+   "routeMi": 3.7,
+   "routeTopFt": 4047,
+   "topErr": 67,
+   "lenErrPct": 0,
+   "nameMatchPct": 88,
+   "along": [
+    "Old Si Trail 1.7mi",
+    "Si–Teneriffe Connector Trail 0.7mi",
+    "Little Si Trail 0.5mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mount-washington-snoqualmie",
+   "name": "Mount Washington",
+   "topFt": 4450,
+   "oneWayMi": 4.25,
+   "startM": 24,
+   "routeMi": 1.3,
+   "routeTopFt": 2142,
+   "topErr": -2308,
+   "lenErrPct": -70,
+   "nameMatchPct": 0,
+   "along": [
+    "(unnamed path) 0.9mi",
+    "Deception Crags Climbers' Trail 0.2mi"
+   ],
+   "confirmed": false,
+   "verdict": "unconfirmed"
+  },
+  {
+   "slug": "otter-falls-taylor-river",
+   "name": "Taylor River - Otter Falls",
+   "topFt": 1750,
+   "oneWayMi": 4.25,
+   "startM": 13,
+   "routeMi": 4.2,
+   "routeTopFt": 1766,
+   "topErr": 16,
+   "lenErrPct": 0,
+   "nameMatchPct": 5,
+   "along": [
+    "Snoqualmie Lake Trail 3.9mi",
+    "Otter Falls Trail 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "rattlesnake-mountain-grand-prospect",
+   "name": "Rattlesnake Mountain - Grand Prospect",
+   "topFt": 3050,
+   "oneWayMi": 3.9,
+   "startM": 3,
+   "routeMi": 3.7,
+   "routeTopFt": 3055,
+   "topErr": 5,
+   "lenErrPct": -5,
+   "nameMatchPct": 100,
+   "along": [
+    "Rattlesnake Mountain Trail 3.7mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "snow-lake",
+   "name": "Snow Lake",
+   "topFt": 4400,
+   "oneWayMi": 3.6,
+   "startM": 19,
+   "routeMi": 3.6,
+   "routeTopFt": 4412,
+   "topErr": 12,
+   "lenErrPct": 0,
+   "nameMatchPct": 93,
+   "along": [
+    "Snow Lake Trail 3.3mi",
+    "Rock Creek Trail 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "snow-lake-snowshoe",
+   "name": "Snow Lake - Winter",
+   "topFt": 5100,
+   "oneWayMi": 5,
+   "startM": 7,
+   "routeMi": 5.1,
+   "routeTopFt": 5094,
+   "topErr": -6,
+   "lenErrPct": 3,
+   "nameMatchPct": 65,
+   "along": [
+    "Snow Lake Trail 3.3mi",
+    "High Lakes Trail 1.6mi",
+    "Wright Mountain Trail 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "lake-serene",
+   "name": "Lake Serene",
+   "topFt": 2521,
+   "oneWayMi": 4.1,
+   "startM": 15,
+   "routeMi": 3.1,
+   "routeTopFt": 2528,
+   "topErr": 7,
+   "lenErrPct": -24,
+   "nameMatchPct": 100,
+   "along": [
+    "Lake Serene Trail 3.1mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mount-pilchuck",
+   "name": "Mount Pilchuck",
+   "topFt": 5327,
+   "oneWayMi": 2.7,
+   "startM": 9,
+   "routeMi": 2.6,
+   "routeTopFt": 5313,
+   "topErr": -14,
+   "lenErrPct": -4,
+   "nameMatchPct": 100,
+   "along": [
+    "Mount Pilchuck Trail #700 2.6mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "gold-creek-pond",
+   "name": "Gold Creek Pond",
+   "topFt": 3000,
+   "oneWayMi": 0.5,
+   "startM": 5,
+   "routeMi": 0.5,
+   "routeTopFt": 2755,
+   "topErr": -245,
+   "lenErrPct": 0,
+   "nameMatchPct": 100,
+   "along": [
+    "Gold Creek Trail 0.5mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "rattlesnake-ledge",
+   "name": "Rattlesnake Ledge",
+   "topFt": 2078,
+   "oneWayMi": 2,
+   "startM": 6,
+   "routeMi": 2.1,
+   "routeTopFt": 2079,
+   "topErr": 1,
+   "lenErrPct": 3,
+   "nameMatchPct": 100,
+   "along": [
+    "Rattlesnake Ledge Trail 1.9mi",
+    "Rattlesnake Mountain Trail 0.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "heather-lake-mountain-loop",
+   "name": "Heather Lake",
+   "topFt": 2430,
+   "oneWayMi": 2.5,
+   "startM": 4,
+   "routeMi": 2.1,
+   "routeTopFt": 2471,
+   "topErr": 41,
+   "lenErrPct": -17,
+   "nameMatchPct": 100,
+   "along": [
+    "Heather Lake Trail 1.9mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "lake-22-lake-twenty-two",
+   "name": "Lake 22",
+   "topFt": 2400,
+   "oneWayMi": 2.7,
+   "startM": 16,
+   "routeMi": 2.7,
+   "routeTopFt": 2461,
+   "topErr": 61,
+   "lenErrPct": 0,
+   "nameMatchPct": 91,
+   "along": [
+    "Lake Twenty Two Trail 2.4mi",
+    "(unnamed path) 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "big-four-ice-caves",
+   "name": "Big Four Ice Caves",
+   "topFt": 1938,
+   "oneWayMi": 1.1,
+   "startM": 11,
+   "routeMi": 1.1,
+   "routeTopFt": 1917,
+   "topErr": -21,
+   "lenErrPct": 0,
+   "nameMatchPct": 95,
+   "along": [
+    "Big Four Ice Caves Trail 0.9mi",
+    "(unnamed path) 0.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "granite-mountain",
+   "name": "Granite Mountain",
+   "topFt": 5629,
+   "oneWayMi": 4.3,
+   "startM": 15,
+   "routeMi": 3.8,
+   "routeTopFt": 5600,
+   "topErr": -29,
+   "lenErrPct": -11,
+   "nameMatchPct": 81,
+   "along": [
+    "Granite Mountain Trail 3.0mi",
+    "Pratt Lake Trail 0.6mi",
+    "(unnamed path) 0.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "source-lake",
+   "name": "Source Lake",
+   "topFt": 4100,
+   "oneWayMi": 2.25,
+   "startM": 19,
+   "routeMi": 2.2,
+   "routeTopFt": 4134,
+   "topErr": 34,
+   "lenErrPct": -3,
+   "nameMatchPct": 88,
+   "along": [
+    "Snow Lake Trail 1.4mi",
+    "Source Lake Trail 0.3mi",
+    "Pineapple Pass Bootpath 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "iron-goat-trail",
+   "name": "Iron Goat Trail",
+   "topFt": 2800,
+   "oneWayMi": 3,
+   "startM": 0,
+   "routeMi": 3,
+   "routeTopFt": 2881,
+   "topErr": 81,
+   "lenErrPct": 0,
+   "nameMatchPct": 100,
+   "along": [
+    "Iron Goat Trail 2.9mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "lake-valhalla",
+   "name": "Lake Valhalla via Smithbrook",
+   "topFt": 5050,
+   "oneWayMi": 3.5,
+   "startM": 4,
+   "routeMi": 3.5,
+   "routeTopFt": 5104,
+   "topErr": 54,
+   "lenErrPct": 0,
+   "nameMatchPct": 18,
+   "along": [
+    "Pacific Crest Trail 2.7mi",
+    "Smithbrook Trail #1590 0.6mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mt.-mccausland",
+   "name": "Mount McCausland",
+   "topFt": 5747,
+   "oneWayMi": 3.5,
+   "startM": 9,
+   "routeMi": 2.7,
+   "routeTopFt": 5742,
+   "topErr": -5,
+   "lenErrPct": -24,
+   "nameMatchPct": 22,
+   "along": [
+    "Pacific Crest Trail 1.4mi",
+    "Mount McCausland Trail 0.5mi",
+    "Smithbrook Trail #1590 0.5mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "colchuck-lake",
+   "name": "Colchuck Lake",
+   "topFt": 5580,
+   "oneWayMi": 4,
+   "startM": 1,
+   "routeMi": 4,
+   "routeTopFt": 5657,
+   "topErr": 77,
+   "lenErrPct": 0,
+   "nameMatchPct": 100,
+   "along": [
+    "Stuart Lake Trail 1.9mi",
+    "Colchuck Lake Trail 1.9mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "heliotrope-ridge",
+   "name": "Heliotrope Ridge",
+   "topFt": 5100,
+   "oneWayMi": 2.75,
+   "startM": 7,
+   "routeMi": 2.7,
+   "routeTopFt": 5102,
+   "topErr": 2,
+   "lenErrPct": -3,
+   "nameMatchPct": 81,
+   "along": [
+    "Heliotrope Ridge Trail 2.2mi",
+    "(unnamed path) 0.3mi",
+    "Glacier View Trail 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "chain-lakes-loop",
+   "name": "Chain Lakes Loop",
+   "topFt": 5400,
+   "oneWayMi": 3.25,
+   "startM": 40,
+   "routeMi": 3.2,
+   "routeTopFt": 5401,
+   "topErr": 1,
+   "lenErrPct": -3,
+   "nameMatchPct": 100,
+   "along": [
+    "Chain Lakes Trail 3.1mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "hurricane-hill",
+   "name": "Hurricane Hill",
+   "topFt": 5757,
+   "oneWayMi": 1.6,
+   "startM": 5,
+   "routeMi": 1.6,
+   "routeTopFt": 5764,
+   "topErr": 7,
+   "lenErrPct": 0,
+   "nameMatchPct": 98,
+   "along": [
+    "Hurricane Hill Nature Trail 1.6mi",
+    "(unnamed path) 0.0mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "tolmie-peak",
+   "name": "Tolmie Peak Lookout - Eunice Lake",
+   "topFt": 5900,
+   "oneWayMi": 3.75,
+   "startM": 19,
+   "routeMi": 2.7,
+   "routeTopFt": 5921,
+   "topErr": 21,
+   "lenErrPct": -27,
+   "nameMatchPct": 70,
+   "along": [
+    "Tolmie Peak Trail 1.8mi",
+    "Wonderland Trail 0.8mi"
+   ],
+   "confirmed": true,
+   "verdict": "fair"
+  },
+  {
+   "slug": "skyline-trail-loop",
+   "name": "Skyline Trail Loop",
+   "topFt": 6800,
+   "oneWayMi": 2.75,
+   "startM": 16,
+   "routeMi": 2.8,
+   "routeTopFt": 7060,
+   "topErr": 260,
+   "lenErrPct": 0,
+   "nameMatchPct": 100,
+   "along": [
+    "Skyline Trail 1.9mi",
+    "Upper Skyline Trail 0.8mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "bridal-veil-falls",
+   "name": "Bridal Veil Falls",
+   "topFt": 1600,
+   "oneWayMi": 2,
+   "startM": 5,
+   "routeMi": 1.9,
+   "routeTopFt": 1529,
+   "topErr": -71,
+   "lenErrPct": -6,
+   "nameMatchPct": 19,
+   "along": [
+    "Lake Serene Trail 1.4mi",
+    "Bridal Veil Falls Trail 0.3mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "wallace-falls",
+   "name": "Wallace Falls State Park",
+   "topFt": 1500,
+   "oneWayMi": 2.8,
+   "startM": 12,
+   "routeMi": 2.8,
+   "routeTopFt": 1327,
+   "topErr": -173,
+   "lenErrPct": 1,
+   "nameMatchPct": 37,
+   "along": [
+    "Wallace Falls Mainline 1.0mi",
+    "(unnamed path) 0.9mi",
+    "Railroad Grade 0.8mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mount-dickerman",
+   "name": "Mount Dickerman",
+   "topFt": 5760,
+   "oneWayMi": 4.1,
+   "startM": 8,
+   "routeMi": 3.5,
+   "routeTopFt": 5764,
+   "topErr": 4,
+   "lenErrPct": -14,
+   "nameMatchPct": 88,
+   "along": [
+    "Dickerman Mountain Trail 3.1mi",
+    "(unnamed path) 0.4mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "lake-ingalls",
+   "name": "Lake Ingalls",
+   "topFt": 6500,
+   "oneWayMi": 4.5,
+   "startM": 15,
+   "routeMi": 4.5,
+   "routeTopFt": 6513,
+   "topErr": 13,
+   "lenErrPct": 0,
+   "nameMatchPct": 30,
+   "along": [
+    "Longs Pass Trail 2.3mi",
+    "Ingalls Way Trail 1.3mi",
+    "(unnamed path) 0.7mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "mount-ellinor",
+   "name": "Mount Ellinor",
+   "topFt": 5944,
+   "oneWayMi": 3.1,
+   "startM": 8,
+   "routeMi": 2.9,
+   "routeTopFt": 5930,
+   "topErr": -14,
+   "lenErrPct": -8,
+   "nameMatchPct": 100,
+   "along": [
+    "Mount Ellinor Trail #812 2.1mi",
+    "Mt. Ellinor winter route 0.7mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  },
+  {
+   "slug": "lake-angeles",
+   "name": "Lake Angeles",
+   "topFt": 4196,
+   "oneWayMi": 3.7,
+   "startM": 8,
+   "routeMi": 3.5,
+   "routeTopFt": 4286,
+   "topErr": 90,
+   "lenErrPct": -7,
+   "nameMatchPct": 94,
+   "along": [
+    "Lake Angeles Trail 3.2mi",
+    "(unnamed path) 0.2mi"
+   ],
+   "confirmed": true,
+   "verdict": "good"
+  }
+ ]
+}
