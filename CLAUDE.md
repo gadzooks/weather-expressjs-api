@@ -125,10 +125,16 @@ wrangler.toml, so `wrangler deploy` creates it): `wta:report:<id>` →
   app asks again later. A hike page without coordinates or high point is
   left out of the report's trails and not stored.
 
+Both add `terrain` (`TrailTerrain`: route length, named trails, exposure)
+to each trail as the response is built, from `wta:terrain:<slug>` (one
+read per hike; a `good` match only; `trailTerrain` in
+`src/worker/wtaTrails.ts`). It is never stored in `wta:report:*`, so a
+hike the job works out later shows on old reports.
+
 The listing's edge-cache entry stays without trails. KV outlives a Vitest
 test, so tests use keys of their own.
 
-### Terrain per hike (`src/terrain`, a nightly job; not in the Worker yet)
+### Terrain per hike (`src/terrain`, a nightly job)
 
 For slope direction on each hike (plan: weather-react
 `docs/AVALANCHE-TERRAIN-PLAN.md`). A job, not a route: `matchHike` finds a
