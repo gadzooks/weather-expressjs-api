@@ -104,21 +104,27 @@ name, elevationFt, temperatureF, weather, roadCondition, restrictions:
 fetchedAt}}`. The access code is in the upstream URL, so never log that URL.
 Which passes belong to which region is up to the frontend.
 
-### Trails on trip reports (`/api/wta/reports`)
+### Trails on trip reports (`/api/wta/reports`, `/api/wta/trails`)
 
-For the frontend's avalanche danger on each report. `src/worker/wtaTrails.ts`
-adds `trails` (`Trail[]`: WTA hike slug, name, trailhead lat/lon, `topFt`,
-`gainFt`) to every report, from **Workers KV** (binding `WTA`, one namespace
-per env; no id in wrangler.toml, so `wrangler deploy` creates it):
-`wta:report:<id>` → `Trail[]` (no expiry; `[]` for none), `wta:hike:<slug>` →
-`Trail` (90 days). Missing reports are looked up from WTA
-(`src/api/wta/wtaTrails.ts`: the report's "Trails Hiked", then each hike page's
-JSON-LD geo, Highest Point and Elevation Gain): up to 10 (or 4 s) before the
-answer, the rest in `waitUntil`, 3 at a time, at most 40 WTA pages a request.
-A report not looked up yet has no `trails` field. A WTA failure stores
-nothing; a hike page without coordinates or high point is left out of the
-report's trails and not stored. The listing's edge-cache entry stays without
-trails. KV outlives a Vitest test, so tests use keys of their own.
+For the frontend's avalanche danger on each report. A report's trails
+(`Trail[]`: WTA hike slug, name, trailhead lat/lon, `topFt`, `gainFt`) live
+in **Workers KV** (binding `WTA`, one namespace per env; no id in
+wrangler.toml, so `wrangler deploy` creates it): `wta:report:<id>` →
+`Trail[]` (no expiry; `[]` for none), `wta:hike:<slug>` → `Trail` (90 days).
+
+- `/api/wta/reports` adds the trails KV already has and never waits on WTA,
+  so the listing answers at once. A report not looked up yet has no `trails`.
+- `GET /api/wta/trails?ids=a,b` (1 to `MAX_IDS` = 10 trip report ids, else
+  400; session; `no-store`) returns `{ data: { trails: { [id]: Trail[] } } }`,
+  looking missing reports up from WTA (`src/api/wta/wtaTrails.ts`: the
+  report's "Trails Hiked", then each hike page's JSON-LD geo, Highest Point
+  and Elevation Gain), 3 at a time, at most 40 WTA pages a request. A
+  report WTA couldn't be read for is left out and nothing is stored, so the
+  app asks again later. A hike page without coordinates or high point is
+  left out of the report's trails and not stored.
+
+The listing's edge-cache entry stays without trails. KV outlives a Vitest
+test, so tests use keys of their own.
 
 ### Point forecasts (`/forecasts/point/real`)
 

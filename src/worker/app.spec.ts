@@ -13,7 +13,8 @@ import { regionHash } from './regions';
 import { FORECAST_TIME_ZONE } from './forecastService';
 import { todayIn } from '../api/weather/forecastAssembler';
 import { TripReport } from '../interfaces/wta/TripReport';
-import { IN_REQUEST, MAX_FETCHES } from './wtaTrails';
+import { MAX_FETCHES, MAX_IDS } from './wtaTrails';
+import { Trail } from '../interfaces/wta/TripReport';
 
 const TOTAL_LOCATIONS = Object.values(regionHash).reduce(
   (n, r) => n + r.locations.length,
@@ -535,25 +536,38 @@ describe('GET /api/wta/reports: trails (KV)', () => {
 
   const reportsOf = async (res: Response) =>
     ((await res.json()) as { data: { reports: TripReport[] } }).data.reports;
+  const trailsOf = async (res: Response) =>
+    ((await res.json()) as { data: { trails: Record<string, Trail[]> } }).data
+      .trails;
+  const ids = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => reportId(from + i)).join(',');
+  const trailsFor = (list: string) => request(`/api/wta/trails?ids=${list}`);
 
   beforeEach(() => {
     region++;
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it(`looks up ${IN_REQUEST} reports before answering, the rest after`, async () => {
-    const count = IN_REQUEST + 3;
+  it('the listing answers from KV alone; /trails looks up the rest', async () => {
+    const count = 4;
     const { calls } = mockWta(count, {
       slugsFor: (n) => (n % 2 ? [slug('shared')] : [slug(n)])
     });
     const put = vi.spyOn(env.WTA!, 'put');
 
+    // Nothing stored yet: no trails, and no WTA request but the listing
     const first = await reportsOf(
       await request(`/api/wta/reports?region=r${region}`)
     );
-    expect(first.filter((r) => r.trails)).toHaveLength(IN_REQUEST);
-    expect(first.filter((r) => !r.trails)).toHaveLength(3);
-    expect(first[0].trails).toEqual([
+    expect(first.every((r) => r.trails === undefined)).toBe(true);
+    expect(calls).toHaveLength(1);
+
+    calls.length = 0;
+    const res = await trailsFor(ids(0, count));
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const trails = await trailsOf(res);
+    expect(Object.keys(trails)).toHaveLength(count);
+    expect(trails[reportId(0)]).toEqual([
       {
         slug: slug(0),
         name: slug(0),
@@ -563,50 +577,65 @@ describe('GET /api/wta/reports: trails (KV)', () => {
         gainFt: 3150
       }
     ]);
-
     // Each report and each hike page fetched and stored once
-    const hikes = new Set(
-      Array.from({ length: count }, (_, n) =>
-        n % 2 ? slug('shared') : slug(n)
-      )
-    );
+    const hikes = new Set([slug(0), slug(2), slug('shared')]);
     expect(calls.filter((u) => u.includes('/trip-reports/'))).toHaveLength(
       count
     );
     expect(calls.filter((u) => u.includes('/hikes/'))).toHaveLength(hikes.size);
     expect(put).toHaveBeenCalledTimes(count + hikes.size);
 
-    // Next time: everything from KV, the listing from the edge cache
+    // Next time: the listing has them, from KV, with no WTA request
     calls.length = 0;
     const second = await reportsOf(
       await request(`/api/wta/reports?region=r${region}`)
     );
     expect(second.every((r) => r.trails?.length === 1)).toBe(true);
     expect(calls).toEqual([]);
-    expect(put).toHaveBeenCalledTimes(count + hikes.size);
+    // And /trails reads them from KV too
+    await trailsFor(ids(0, count));
+    expect(calls).toEqual([]);
+  });
+
+  it('/trails takes 1 to MAX_IDS trip report ids', async () => {
+    mockWta(0);
+    expect((await request('/api/wta/trails')).status).toBe(400);
+    expect((await trailsFor(ids(0, MAX_IDS + 1))).status).toBe(400);
+    expect((await trailsFor('not-a-report')).status).toBe(400);
+    expect((await trailsFor(ids(0, MAX_IDS))).status).toBe(200);
+  });
+
+  it('/trails needs a session', async () => {
+    const res = await request(`/api/wta/trails?ids=${reportId(0)}`, {
+      auth: false
+    });
+    expect(res.status).toBe(401);
   });
 
   it('stays within the WTA fetch budget', async () => {
-    const count = MAX_FETCHES; // a report and a hike page each: twice too many
-    const { calls } = mockWta(count);
-    await request(`/api/wta/reports?region=r${region}`);
-    expect(calls.length - 1).toBe(MAX_FETCHES);
+    // Report pages that name 4 hikes each: 50 pages for 10 reports
+    const { calls } = mockWta(MAX_IDS, {
+      slugsFor: (n) => [1, 2, 3, 4].map((h) => slug(`${n}-${h}`))
+    });
+    const trails = await trailsOf(await trailsFor(ids(0, MAX_IDS)));
+    expect(calls.length).toBe(MAX_FETCHES);
+    expect(Object.keys(trails).length).toBeLessThan(MAX_IDS);
   });
 
-  it('a WTA failure leaves a report without trails, and stores nothing', async () => {
+  it('a WTA failure leaves a report out, stores nothing, and is retried', async () => {
     const { calls } = mockWta(2, { fail: (u) => u.endsWith(`/${slug(1)}`) });
     const put = vi.spyOn(env.WTA!, 'put');
-    const res = await request(`/api/wta/reports?region=r${region}`);
+    const res = await trailsFor(ids(0, 2));
     expect(res.status).toBe(200);
-    const reports = await reportsOf(res);
-    expect(reports[0].trails).toHaveLength(1);
-    expect(reports[1].trails).toBeUndefined();
+    const trails = await trailsOf(res);
+    expect(trails[reportId(0)]).toHaveLength(1);
+    expect(trails[reportId(1)]).toBeUndefined();
     expect(put).toHaveBeenCalledTimes(2); // report 0 and hike-0
 
-    // Tried again next time
     calls.length = 0;
-    await request(`/api/wta/reports?region=r${region}`);
+    await trailsFor(ids(0, 2));
     expect(calls.some((u) => u.endsWith(reportId(1)))).toBe(true);
+    expect(calls.some((u) => u.endsWith(reportId(0)))).toBe(false);
   });
 
   it('leaves out a hike page without coordinates, and stores the report', async () => {
@@ -615,10 +644,8 @@ describe('GET /api/wta/reports: trails (KV)', () => {
       noPlace: [slug('no-place')]
     });
     const put = vi.spyOn(env.WTA!, 'put');
-    const [report] = await reportsOf(
-      await request(`/api/wta/reports?region=r${region}`)
-    );
-    expect(report.trails?.map((t) => t.slug)).toEqual([slug(0)]);
+    const trails = await trailsOf(await trailsFor(reportId(0)));
+    expect(trails[reportId(0)].map((t) => t.slug)).toEqual([slug(0)]);
     expect(put.mock.calls.map(([key]) => key).sort()).toEqual([
       `wta:hike:${slug(0)}`,
       `wta:report:${reportId(0)}`
@@ -627,13 +654,16 @@ describe('GET /api/wta/reports: trails (KV)', () => {
 
   it('a report naming no hike is stored as []', async () => {
     mockWta(1, { slugsFor: () => [] });
+    expect(await trailsOf(await trailsFor(reportId(0)))).toEqual({
+      [reportId(0)]: []
+    });
     const [report] = await reportsOf(
       await request(`/api/wta/reports?region=r${region}`)
     );
     expect(report.trails).toEqual([]);
   });
 
-  it('without the KV binding, reports have no trails', async () => {
+  it('without the KV binding: no trails, and no lookups', async () => {
     const { calls } = mockWta(1);
     const [report] = await reportsOf(
       await request(
@@ -643,6 +673,12 @@ describe('GET /api/wta/reports: trails (KV)', () => {
       )
     );
     expect(report.trails).toBeUndefined();
+    const res = await request(
+      `/api/wta/trails?ids=${reportId(0)}`,
+      {},
+      { WTA: undefined }
+    );
+    expect(await trailsOf(res)).toEqual({});
     expect(calls).toHaveLength(1);
   });
 });

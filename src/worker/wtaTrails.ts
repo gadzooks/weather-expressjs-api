@@ -9,11 +9,12 @@
 // hike, so a report is one read; wta:hike:<slug> is only there so 30 reports
 // of Mount Si fetch its page once.
 //
-// A listing request looks up to IN_REQUEST missing reports before it answers
-// and the rest after (ctx.waitUntil), a few WTA requests at a time, within
-// MAX_FETCHES. A report still missing has no `trails` field, so the app can
-// tell "not yet" from "none". Nothing is stored when WTA fails, so it's tried
-// again on the next request.
+// The listing (/api/wta/reports) only reads KV, so trip reports show at once.
+// The app then asks /api/wta/trails for the reports still missing, up to
+// MAX_IDS at a time, in the background; those are looked up from WTA a few
+// requests at a time, within MAX_FETCHES. A report not looked up yet has no
+// `trails` field, so the app can tell "not yet" from "none". Nothing is
+// stored when WTA fails, so it's tried again on the next request.
 
 import {
   fetchHike,
@@ -23,14 +24,9 @@ import {
 } from '../api/wta/wtaTrails';
 import { Trail, TripReport } from '../interfaces/wta/TripReport';
 
-/** Reports looked up before the listing answers */
-export const IN_REQUEST = 10;
-/** And how long it waits for them; the rest finish in the background */
-const IN_REQUEST_MS = 4000;
-/**
- * WTA pages per request, answered or not. Workers Free allows 50
- * subrequests; the route itself makes up to 3 (cache read, listing, write).
- */
+/** Reports per /api/wta/trails request */
+export const MAX_IDS = 10;
+/** WTA pages per request. Workers Free allows 50 subrequests. */
 export const MAX_FETCHES = 40;
 /** WTA requests at a time */
 const CONCURRENCY = 3;
@@ -114,50 +110,57 @@ function lookup(kv: KVNamespace) {
   };
 }
 
-/**
- * The reports with `trails` from KV; reports not stored yet are looked up
- * (see the top of this file). Never throws: a KV or WTA failure leaves
- * reports without `trails`.
- */
-export async function addTrails(
-  reports: TripReport[],
-  kv: KVNamespace,
-  waitUntil: (p: Promise<unknown>) => void
-): Promise<TripReport[]> {
+async function readStored(
+  ids: string[],
+  kv: KVNamespace
+): Promise<Map<string, Trail[]>> {
   const found = new Map<string, Trail[]>();
-  const stored = await Promise.all(
-    reports.map(async (r) => ({
-      id: r.id,
-      trails: isReportId(r.id)
-        ? await readJson<Trail[]>(kv, reportKey(r.id))
-        : null
-    }))
+  await Promise.all(
+    [...new Set(ids)].filter(isReportId).map(async (id) => {
+      const trails = await readJson<Trail[]>(kv, reportKey(id));
+      if (trails) found.set(id, trails);
+    })
   );
-  const missing: string[] = [];
-  stored.forEach(({ id, trails }) => {
-    if (trails) found.set(id, trails);
-    else if (isReportId(id) && !missing.includes(id)) missing.push(id);
-  });
+  return found;
+}
 
-  if (missing.length > 0) {
-    const lookUp = lookup(kv);
-    const fill = (ids: string[]) =>
-      eachLimited(ids, CONCURRENCY, async (id) => {
-        const trails = await lookUp(id);
-        if (trails) found.set(id, trails);
-      });
-    const now = fill(missing.slice(0, IN_REQUEST));
-    // Whatever isn't done by then still finishes, after the answer
-    waitUntil(now.then(() => fill(missing.slice(IN_REQUEST))));
-    await Promise.race([
-      now,
-      new Promise((resolve) => setTimeout(resolve, IN_REQUEST_MS))
-    ]);
-  }
-
-  // Copies, so a lookup finishing later doesn't change what was sent
+/**
+ * The reports with the `trails` KV already has (no WTA requests, so the
+ * listing answers at once). Never throws.
+ */
+export async function addStoredTrails(
+  reports: TripReport[],
+  kv: KVNamespace
+): Promise<TripReport[]> {
+  const found = await readStored(
+    reports.map((r) => r.id),
+    kv
+  );
   return reports.map((r) => {
     const trails = found.get(r.id);
     return trails ? { ...r, trails } : r;
   });
+}
+
+/**
+ * Each report's trails: from KV, else looked up from WTA and stored. A
+ * report WTA couldn't be read for (or past the fetch budget) is left out,
+ * to be asked for again. Never throws.
+ */
+export async function trailsFor(
+  ids: string[],
+  kv: KVNamespace
+): Promise<Record<string, Trail[]>> {
+  const found = await readStored(ids, kv);
+  const missing = [...new Set(ids)].filter(
+    (id) => isReportId(id) && !found.has(id)
+  );
+  if (missing.length > 0) {
+    const lookUp = lookup(kv);
+    await eachLimited(missing, CONCURRENCY, async (id) => {
+      const trails = await lookUp(id);
+      if (trails) found.set(id, trails);
+    });
+  }
+  return Object.fromEntries(found);
 }
