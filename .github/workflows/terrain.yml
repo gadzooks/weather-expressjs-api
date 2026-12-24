@@ -1,0 +1,69 @@
+name: Terrain per hike
+
+# Nightly: finds the OSM route of each hike trip reports have named, and
+# stores it in the staging Worker's KV (scripts/terrain/run.ts; plan:
+# weather-react docs/AVALANCHE-TERRAIN-PLAN.md). Only new hikes are worked
+# out, so most nights take a minute or two.
+#
+# Uses the "qa" environment's Cloudflare secrets with `deployment: false`:
+# a deployment record here would look like a successful staging deploy to
+# deploy-worker.yml's prod gate, which promotes the newest one.
+# TODO: a KV-only token (CLOUDFLARE_KV_TOKEN) instead of the deploy token.
+# Not yet for prod: its KV namespace doesn't exist until the Worker with
+# the WTA binding is deployed there.
+
+on:
+  schedule:
+    - cron: '23 10 * * *' # 2:23am PST / 3:23am PDT
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Most hikes to work out'
+        default: '40'
+      dry_run:
+        description: 'Only print the results'
+        type: boolean
+        default: false
+
+concurrency:
+  group: terrain
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  terrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: qa
+      deployment: false
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: |
+          sudo rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg
+          corepack enable
+          corepack prepare yarn@4.12.0 --activate
+          yarn install --frozen-lockfile
+
+      - name: Build the job
+        run: npx esbuild scripts/terrain/run.ts --bundle --platform=node --outfile="$RUNNER_TEMP/terrain.js"
+
+      - name: Work out new hikes (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LIMIT: ${{ inputs.limit || '40' }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node "$RUNNER_TEMP/terrain.js" --env staging --limit "$LIMIT" $DRY_RUN

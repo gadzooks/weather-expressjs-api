@@ -128,7 +128,7 @@ wrangler.toml, so `wrangler deploy` creates it): `wta:report:<id>` →
 The listing's edge-cache entry stays without trails. KV outlives a Vitest
 test, so tests use keys of their own.
 
-### Terrain per hike (`src/terrain`, not in the Worker yet)
+### Terrain per hike (`src/terrain`, a nightly job; not in the Worker yet)
 
 For slope direction on each hike (plan: weather-react
 `docs/AVALANCHE-TERRAIN-PLAN.md`). A job, not a route: `matchHike` finds a
@@ -140,6 +140,12 @@ hikes.json.gz` (each hike's verdict and main trail is pinned in
 `match.test.ts`); rebuild it with `scripts/terrain/makeFixtures.ts` (see its
 header) after changing how far the search reaches.
 `scripts/terrain-prototype/` is the throwaway prototype.
+
+The job: `scripts/terrain/run.ts`, nightly in `.github/workflows/terrain.yml`
+(staging only). It writes `wta:terrain:<slug>` (`src/terrain/entry.ts`) for
+hikes in KV without one, through wrangler. It borrows the qa environment's
+deploy token with `deployment: false`: a deployment record would count as a
+staging deploy for the prod gate in deploy-worker.yml.
 
 ### Point forecasts (`/forecasts/point/real`)
 
