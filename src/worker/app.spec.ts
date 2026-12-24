@@ -12,6 +12,8 @@ import { Env } from './env';
 import { regionHash } from './regions';
 import { FORECAST_TIME_ZONE } from './forecastService';
 import { todayIn } from '../api/weather/forecastAssembler';
+import { TripReport } from '../interfaces/wta/TripReport';
+import { IN_REQUEST, MAX_FETCHES } from './wtaTrails';
 
 const TOTAL_LOCATIONS = Object.values(regionHash).reduce(
   (n, r) => n + r.locations.length,
@@ -458,6 +460,190 @@ describe('GET /api/wta/reports', () => {
       expect(res.status).toBe(200);
     }
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET /api/wta/reports: trails (KV)', () => {
+  const WTA = 'https://www.wta.org';
+  let region = 0;
+  const reportId = (n: number) => `trip_report-2026-${region}.${n}`;
+  // KV outlives a test, so hikes are named per test too
+  const slug = (name: string | number) => `t${region}-hike-${name}`;
+
+  // A listing of `count` reports. Report n names hike-n, except that
+  // `shared` reports all name hike-shared.
+  function listing(count: number) {
+    const items = Array.from(
+      { length: count },
+      (_, i) =>
+        `<div class="item"><div class="listitem-title"><a href="${WTA}/go-hiking/trip-reports/${reportId(i)}">Hike ${i} — Dec. 23, 2026</a></div></div>`
+    ).join('');
+    return `<html><body><div id="count-data">${count}</div><div id="trip-reports">${items}</div></body></html>`;
+  }
+  const reportPage = (slugs: string[]) =>
+    `<html><body class="portaltype-trip-report"><div id="tr-related-hikes"><h2>Trails Hiked</h2>${slugs
+      .map(
+        (name) =>
+          `<div class="hike-list-banner"><h3><a href="${WTA}/go-hiking/hikes/${name}">${name}</a></h3></div>`
+      )
+      .join('')}</div><div id="hike-rating"></div></body></html>`;
+  const hikePage = (name: string, withPlace = true) =>
+    `<html><body class="portaltype-hike">${
+      withPlace
+        ? `<script type="application/ld+json">{"name": "${name}", "geo": {"latitude": 47.5, "longitude": -121.7}}</script>`
+        : ''
+    }<dl class="hike-stats"><div class="hike-stats__stat"><dt>Elevation Gain</dt><dd>3,150 feet</dd></div><div class="hike-stats__stat"><dt>Highest Point</dt><dd>3,900 feet</dd></div></dl></body></html>`;
+
+  interface WtaMock {
+    /** Report n's hikes */
+    slugsFor?: (n: number) => string[];
+    /** URLs that get a 503 */
+    fail?: (url: string) => boolean;
+    /** Hikes whose page has no coordinates */
+    noPlace?: string[];
+  }
+
+  function mockWta(
+    count: number,
+    {
+      slugsFor = (n) => [slug(n)],
+      fail = () => false,
+      noPlace = []
+    }: WtaMock = {}
+  ) {
+    const calls: string[] = [];
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) => {
+        const url = String(input instanceof Request ? input.url : input);
+        calls.push(url);
+        if (fail(url)) return new Response('busy', { status: 503 });
+        if (url.includes('@@search_tripreport_listing')) {
+          return new Response(listing(count));
+        }
+        const report = url.match(/trip_report-2026-\d+\.(\d+)$/);
+        if (report)
+          return new Response(reportPage(slugsFor(Number(report[1]))));
+        const hike = url.match(/hikes\/([^/]+)$/);
+        if (hike) {
+          return new Response(hikePage(hike[1], !noPlace.includes(hike[1])));
+        }
+        return new Response('not found', { status: 404 });
+      });
+    return { spy, calls };
+  }
+
+  const reportsOf = async (res: Response) =>
+    ((await res.json()) as { data: { reports: TripReport[] } }).data.reports;
+
+  beforeEach(() => {
+    region++;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it(`looks up ${IN_REQUEST} reports before answering, the rest after`, async () => {
+    const count = IN_REQUEST + 3;
+    const { calls } = mockWta(count, {
+      slugsFor: (n) => (n % 2 ? [slug('shared')] : [slug(n)])
+    });
+    const put = vi.spyOn(env.WTA!, 'put');
+
+    const first = await reportsOf(
+      await request(`/api/wta/reports?region=r${region}`)
+    );
+    expect(first.filter((r) => r.trails)).toHaveLength(IN_REQUEST);
+    expect(first.filter((r) => !r.trails)).toHaveLength(3);
+    expect(first[0].trails).toEqual([
+      {
+        slug: slug(0),
+        name: slug(0),
+        lat: 47.5,
+        lon: -121.7,
+        topFt: 3900,
+        gainFt: 3150
+      }
+    ]);
+
+    // Each report and each hike page fetched and stored once
+    const hikes = new Set(
+      Array.from({ length: count }, (_, n) =>
+        n % 2 ? slug('shared') : slug(n)
+      )
+    );
+    expect(calls.filter((u) => u.includes('/trip-reports/'))).toHaveLength(
+      count
+    );
+    expect(calls.filter((u) => u.includes('/hikes/'))).toHaveLength(hikes.size);
+    expect(put).toHaveBeenCalledTimes(count + hikes.size);
+
+    // Next time: everything from KV, the listing from the edge cache
+    calls.length = 0;
+    const second = await reportsOf(
+      await request(`/api/wta/reports?region=r${region}`)
+    );
+    expect(second.every((r) => r.trails?.length === 1)).toBe(true);
+    expect(calls).toEqual([]);
+    expect(put).toHaveBeenCalledTimes(count + hikes.size);
+  });
+
+  it('stays within the WTA fetch budget', async () => {
+    const count = MAX_FETCHES; // a report and a hike page each: twice too many
+    const { calls } = mockWta(count);
+    await request(`/api/wta/reports?region=r${region}`);
+    expect(calls.length - 1).toBe(MAX_FETCHES);
+  });
+
+  it('a WTA failure leaves a report without trails, and stores nothing', async () => {
+    const { calls } = mockWta(2, { fail: (u) => u.endsWith(`/${slug(1)}`) });
+    const put = vi.spyOn(env.WTA!, 'put');
+    const res = await request(`/api/wta/reports?region=r${region}`);
+    expect(res.status).toBe(200);
+    const reports = await reportsOf(res);
+    expect(reports[0].trails).toHaveLength(1);
+    expect(reports[1].trails).toBeUndefined();
+    expect(put).toHaveBeenCalledTimes(2); // report 0 and hike-0
+
+    // Tried again next time
+    calls.length = 0;
+    await request(`/api/wta/reports?region=r${region}`);
+    expect(calls.some((u) => u.endsWith(reportId(1)))).toBe(true);
+  });
+
+  it('leaves out a hike page without coordinates, and stores the report', async () => {
+    mockWta(1, {
+      slugsFor: () => [slug(0), slug('no-place')],
+      noPlace: [slug('no-place')]
+    });
+    const put = vi.spyOn(env.WTA!, 'put');
+    const [report] = await reportsOf(
+      await request(`/api/wta/reports?region=r${region}`)
+    );
+    expect(report.trails?.map((t) => t.slug)).toEqual([slug(0)]);
+    expect(put.mock.calls.map(([key]) => key).sort()).toEqual([
+      `wta:hike:${slug(0)}`,
+      `wta:report:${reportId(0)}`
+    ]);
+  });
+
+  it('a report naming no hike is stored as []', async () => {
+    mockWta(1, { slugsFor: () => [] });
+    const [report] = await reportsOf(
+      await request(`/api/wta/reports?region=r${region}`)
+    );
+    expect(report.trails).toEqual([]);
+  });
+
+  it('without the KV binding, reports have no trails', async () => {
+    const { calls } = mockWta(1);
+    const [report] = await reportsOf(
+      await request(
+        `/api/wta/reports?region=r${region}`,
+        {},
+        { WTA: undefined }
+      )
+    );
+    expect(report.trails).toBeUndefined();
+    expect(calls).toHaveLength(1);
   });
 });
 

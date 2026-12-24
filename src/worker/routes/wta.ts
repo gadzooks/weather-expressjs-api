@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { Env } from '../env';
 import { createEdgeResponseCache } from '../edgeCache';
 import { fetchTripReports, getWtaCacheKey } from '../../api/wta/wtaClient';
+import { addTrails } from '../wtaTrails';
 import {
   TripReportResponse,
   WtaQueryParams
@@ -36,6 +37,15 @@ wta.get('/reports', async (c) => {
     if (!result) {
       result = await fetchTripReports(params);
       await cache.set(key, result, WTA_TTL_HOURS);
+    }
+    // Each report's trails, from KV (the listing above is cached without)
+    if (c.env.WTA) {
+      result = {
+        ...result,
+        reports: await addTrails(result.reports, c.env.WTA, (p) =>
+          c.executionCtx.waitUntil(p)
+        )
+      };
     }
 
     c.header('Cache-Control', 'private, max-age=1800'); // see forecasts.ts

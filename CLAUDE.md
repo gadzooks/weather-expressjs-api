@@ -91,7 +91,7 @@ text (wrangler module rules) and parses it with `regionParser`.
 | `GET /forecasts/location/:locationName/real` | session | One location |
 | `GET /forecasts/point/real?lat=&lon=[&hours=0]` | session | Any coordinates (see below) |
 | `POST /forecasts/clear` | session | Clears this data center's cache entries |
-| `GET /api/wta/reports` | session | WTA trip reports (cached 30 min) |
+| `GET /api/wta/reports` | session | WTA trip reports (cached 30 min), each with `trails` (see below) |
 | `GET /passes` | session | WSDOT mountain pass conditions (cached 10 min; 503 without `WSDOT_ACCESS_CODE`) |
 
 ### Pass conditions (`/passes`)
@@ -103,6 +103,22 @@ name, elevationFt, temperatureF, weather, roadCondition, restrictions:
 [{direction, text}], travelAdvisory, updatedAt}`. Response: `{data: {passes,
 fetchedAt}}`. The access code is in the upstream URL, so never log that URL.
 Which passes belong to which region is up to the frontend.
+
+### Trails on trip reports (`/api/wta/reports`)
+
+For the frontend's avalanche danger on each report. `src/worker/wtaTrails.ts`
+adds `trails` (`Trail[]`: WTA hike slug, name, trailhead lat/lon, `topFt`,
+`gainFt`) to every report, from **Workers KV** (binding `WTA`, one namespace
+per env; no id in wrangler.toml, so `wrangler deploy` creates it):
+`wta:report:<id>` → `Trail[]` (no expiry; `[]` for none), `wta:hike:<slug>` →
+`Trail` (90 days). Missing reports are looked up from WTA
+(`src/api/wta/wtaTrails.ts`: the report's "Trails Hiked", then each hike page's
+JSON-LD geo, Highest Point and Elevation Gain): up to 10 (or 4 s) before the
+answer, the rest in `waitUntil`, 3 at a time, at most 40 WTA pages a request.
+A report not looked up yet has no `trails` field. A WTA failure stores
+nothing; a hike page without coordinates or high point is left out of the
+report's trails and not stored. The listing's edge-cache entry stays without
+trails. KV outlives a Vitest test, so tests use keys of their own.
 
 ### Point forecasts (`/forecasts/point/real`)
 

@@ -28,6 +28,11 @@ SESSION_TTL_MINUTES = "60"
 # Turnstile test keys report hostname example.com
 TURNSTILE_HOSTNAMES = "localhost,example.com"
 
+# Trip reports' trails (src/worker/wtaTrails.ts). No id: wrangler creates
+# the namespace on the first deploy of each environment and keeps it.
+[[kv_namespaces]]
+binding = "WTA"
+
 # Rate limits. Workers rate limits only support 10 s or 60 s periods.
 [[ratelimits]]
 name = "GLOBAL_RATE_LIMITER"
@@ -68,6 +73,9 @@ AUTH_MODE = "required"
 # Turnstile challenge runs about once a day instead of on every app launch
 SESSION_TTL_MINUTES = "1440"
 
+[[env.staging.kv_namespaces]]
+binding = "WTA"
+
 [[env.staging.ratelimits]]
 name = "GLOBAL_RATE_LIMITER"
 namespace_id = "1041"
@@ -96,6 +104,9 @@ CACHE_VERSION = "v2"
 ALLOWED_ORIGINS = "https://weather.weekendwanderings.com,https://weather-react.onrender.com"
 AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
+
+[[env.prod.kv_namespaces]]
+binding = "WTA"
 
 [[env.prod.ratelimits]]
 name = "GLOBAL_RATE_LIMITER"

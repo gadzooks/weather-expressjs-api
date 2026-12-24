@@ -21,6 +21,9 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string; // secret
   SESSION_SIGNING_KEY?: string; // secret
 
+  /** Trip reports' trails (src/worker/wtaTrails.ts) */
+  WTA?: KVNamespace;
+
   GLOBAL_RATE_LIMITER?: RateLimit;
   FORECAST_RATE_LIMITER?: RateLimit;
   SESSION_RATE_LIMITER?: RateLimit;
