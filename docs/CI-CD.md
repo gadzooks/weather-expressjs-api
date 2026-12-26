@@ -2,19 +2,19 @@
 
 The API runs as a Cloudflare Worker in two environments. Changes are pushed
 straight to master (no PR needed); every push runs the full test suite and,
-when it passes, deploys to staging. Prod is a manual, approved promotion of
-whatever staging runs.
+when it passes, deploys to staging. Prod is a manual promotion of whatever
+staging runs.
 
 ```
 push to master ─► CI ─► staging deploy ─► smoke test ─(fail)─► auto-rollback
                                 │
-"Deploy Worker" run ─► gate: last successful staging SHA ─► approval ─► prod deploy of that SHA ─► smoke test ─(fail)─► auto-rollback
+"Deploy Worker" run (type "deploy") ─► gate: last successful staging SHA ─► prod deploy of that SHA ─► smoke test ─(fail)─► auto-rollback
 ```
 
 | Environment | API | Frontend | Deployed by |
 |---|---|---|---|
 | staging | `https://staging-weather-api.weekendwanderings.com` | `dev-weather-react.onrender.com` | Every push to master that changes Worker files, after CI passes |
-| prod | `https://weather-api.weekendwanderings.com` | `weather.weekendwanderings.com` | Manual run of *Deploy Worker*, approved in the `production` environment |
+| prod | `https://weather-api.weekendwanderings.com` | `weather.weekendwanderings.com` | Manual run of *Deploy Worker* (type `deploy`) |
 
 ## Workflows
 
@@ -47,8 +47,10 @@ tests.
   `success` and checks that its commit is on master. Its job summary shows that
   commit, when it reached staging, and any master commits that will **not**
   ship. `deploy` then checks out that commit and deploys it to prod in the
-  `production` environment, whose required reviewer approves each run. Read the
-  gate summary before approving.
+  `production` environment. That environment has no required reviewer (removed
+  2026-12-26, so the nightly terrain job can use it); it accepts only
+  `master`. Typing `deploy` is the confirmation, so read what staging runs
+  first; the gate summary says what shipped.
 
 So prod only ever gets a commit that passed CI, deployed to staging, and passed
 the staging smoke test. To ship something newer, push it and wait for its
@@ -66,9 +68,34 @@ and fails. The failed `qa` deployment is never picked by the prod gate.
 
 **Secrets:** `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the `qa` and
 `production` environments. The token needs **Workers Editor** scoped to the
-account (not just the zone). Worker secrets (`VC_API_KEY`,
+account (not just the zone), plus **Workers KV Storage · Edit**: a deploy
+creates a KV namespace the first time an environment gets a new binding
+(prod's first deploy with `WTA` failed with "Authentication error [code:
+10000]" at `/storage/kv/namespaces` until the token had it). Worker secrets (`VC_API_KEY`,
 `TURNSTILE_SECRET_KEY`, `SESSION_SIGNING_KEY`, `WSDOT_ACCESS_CODE`) are set once
 per environment with `wrangler secret put` and never pass through CI.
+
+### `terrain.yml`
+
+Nightly (2:23am PST), and by hand (Actions → *Terrain per hike* → Run
+workflow; `dry_run` only prints). Works out the OSM route and avalanche
+terrain of new hikes into each Worker's KV, staging then prod, in the `qa`
+and `production` environments with `deployment: false`, so it never counts
+as a deploy for the prod gate.
+
+Each environment uses `CLOUDFLARE_KV_TOKEN` (a token with only Account ·
+Workers KV Storage · Edit) if it has one, else its `CLOUDFLARE_API_TOKEN`.
+An environment whose token can't reach KV skips with a notice. Today prod's
+deploy token has KV Edit, so prod runs; `qa`'s doesn't, so staging needs
+either:
+
+- `gh secret set CLOUDFLARE_KV_TOKEN --env qa` with a KV-only token
+  (Cloudflare → My Profile → API Tokens → Create Token → Custom token →
+  Account · Workers KV Storage · Edit, this account), or
+- KV Edit added to `qa`'s deploy token.
+
+Prod's KV starts empty and fills as people open trip reports there; the job
+only works out hikes already in KV.
 
 ### `dependabot-auto-merge.yml`
 
@@ -89,7 +116,7 @@ push directly. Force pushes and deletion are blocked for everyone. See
 git commit        # pre-commit: lint-staged, Jest, Worker typecheck
 git push          # pre-push: Worker tests. Then CI → staging deploy
 # verify staging, then Actions → Deploy Worker → Run workflow (type "deploy")
-# → read the gate summary → approve
+# → read the gate summary
 ```
 
 A PR is still fine for larger changes you want CI to check before they reach

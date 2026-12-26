@@ -9,7 +9,10 @@ name: Deploy Worker
 # Needs CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template, limited to
 # this account and the weekendwanderings.com zone) and CLOUDFLARE_ACCOUNT_ID as
 # secrets of the GitHub environments used below: "qa" (staging deploys) and
-# "production" (prod deploys; its required reviewers approve each run). Worker
+# "production" (prod deploys; master only, no required reviewer since
+# 2026-12-26: typing "deploy" is the confirmation). A deploy that adds a KV
+# binding creates its namespace, so that environment's token needs Workers
+# KV Storage · Edit too (prod's has it). Worker
 # secrets (VC_API_KEY, TURNSTILE_SECRET_KEY, SESSION_SIGNING_KEY,
 # WSDOT_ACCESS_CODE) are set once per env with `wrangler secret put` and
 # persist across deploys; CI never sees them.
@@ -48,9 +51,8 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
-  # Prod: pick the commit to promote. Runs before the approval prompt, so the
-  # reviewer sees the summary (which SHA, how long it has been on staging,
-  # which master commits it leaves out) before approving.
+  # Prod: pick the commit to promote. Its summary says which SHA, how long it
+  # has been on staging, and which master commits it leaves out.
   gate:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'deploy'
     runs-on: ubuntu-latest

@@ -26,7 +26,7 @@ M11; the history is in `docs/CLOUDFLARE-MIGRATION.md`.
 | ----------- | --------------------------------------------------- | --------------------------------------------------------------- |
 | Worker      | `weather-cf-staging`                                | `weather-cf-prod`                                               |
 | URL         | `https://staging-weather-api.weekendwanderings.com` | `https://weather-api.weekendwanderings.com`                     |
-| Deployed by | CI on every push to master (Worker files)           | Manual _Deploy Worker_ run, approved in GitHub env `production` |
+| Deployed by | CI on every push to master (Worker files)           | Manual _Deploy Worker_ run (type `deploy`), GitHub env `production` |
 | Frontend    | `dev-weather-react.onrender.com`                    | `weather.weekendwanderings.com`                                 |
 
 Both are defined in `wrangler.toml` (`[env.staging]`, `[env.prod]`). Vars are
@@ -154,12 +154,12 @@ e.g. Lake 22). Check changes to it with `scripts/terrain/exposureCheck.ts`
 `scripts/terrain-prototype/` is the throwaway prototype.
 
 The job: `scripts/terrain/run.ts`, nightly in `.github/workflows/terrain.yml`
-(staging only). It writes `wta:terrain:<slug>` (`src/terrain/entry.ts`) for
-hikes in KV without one, through wrangler. It runs in the qa environment
-with `deployment: false` (a deployment record would count as a staging
-deploy for the prod gate in deploy-worker.yml) and needs that environment's
-`CLOUDFLARE_KV_TOKEN` (Workers KV Storage · Edit); the deploy token has no
-KV access. Without the secret it skips with a notice.
+(staging, then prod). It writes `wta:terrain:<slug>` (`src/terrain/entry.ts`)
+for hikes in KV without one, through wrangler. It runs in the qa and
+production environments with `deployment: false` (a deployment record would
+count as a deploy for the prod gate in deploy-worker.yml), with the
+environment's `CLOUDFLARE_KV_TOKEN` if set, else its deploy token. An
+environment whose token can't reach KV skips with a notice (docs/CI-CD.md).
 
 ### Point forecasts (`/forecasts/point/real`)
 
