@@ -85,14 +85,13 @@ as a deploy for the prod gate.
 
 Each environment uses `CLOUDFLARE_KV_TOKEN` (a token with only Account ·
 Workers KV Storage · Edit) if it has one, else its `CLOUDFLARE_API_TOKEN`.
-An environment whose token can't reach KV skips with a notice. Today prod's
-deploy token has KV Edit, so prod runs; `qa`'s doesn't, so staging needs
-either:
-
-- `gh secret set CLOUDFLARE_KV_TOKEN --env qa` with a KV-only token
-  (Cloudflare → My Profile → API Tokens → Create Token → Custom token →
-  Account · Workers KV Storage · Edit, this account), or
-- KV Edit added to `qa`'s deploy token.
+An environment whose token can't reach KV skips with a notice. Since
+2026-12-26 both deploy tokens reach KV, so neither environment needs
+`CLOUDFLARE_KV_TOKEN`. If a token is replaced without KV Edit, give it KV
+Edit, or add a KV-only token with
+`gh secret set CLOUDFLARE_KV_TOKEN --env <qa|production>` (Cloudflare → My
+Profile → API Tokens → Create Token → Custom token → Account · Workers KV
+Storage · Edit, this account).
 
 Prod's KV starts empty and fills as people open trip reports there; the job
 only works out hikes already in KV.
