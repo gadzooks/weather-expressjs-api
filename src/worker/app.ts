@@ -7,6 +7,7 @@ import {
   bySessionOrIp,
   corsMiddleware,
   rateLimit,
+  requireRole,
   requireSession
 } from './middleware';
 import geo from './routes/geo';
@@ -14,6 +15,7 @@ import forecasts from './routes/forecasts';
 import wta from './routes/wta';
 import passes from './routes/passes';
 import session from './routes/session';
+import admin from './routes/admin';
 import { buildInfo } from './buildInfo';
 
 const app = new Hono<AppEnv>();
@@ -56,10 +58,20 @@ for (const path of [
   '/geo/*',
   '/forecasts/*',
   '/api/wta/*',
-  '/passes'
+  '/passes',
+  '/admin/*'
 ]) {
   app.use(path, requireSession);
 }
+
+// Roles (accounts.ts). Trip reports go to members once TRIP_REPORTS_ROLE is
+// set; until then any session, as before.
+app.use(
+  '/api/wta/*',
+  requireRole((env) => env.TRIP_REPORTS_ROLE)
+);
+app.use('/forecasts/clear', requireRole('admin'));
+app.use('/admin/*', requireRole('admin'));
 
 // Stricter limit for forecasts; per session when there is one
 app.use(
@@ -79,5 +91,6 @@ app.route('/geo', geo);
 app.route('/forecasts', forecasts);
 app.route('/api/wta', wta);
 app.route('/passes', passes);
+app.route('/admin', admin);
 
 export default app;

@@ -21,6 +21,18 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string; // secret
   SESSION_SIGNING_KEY?: string; // secret
 
+  /** OAuth client id of the web app's "Sign in with Google" (public) */
+  GOOGLE_CLIENT_ID?: string;
+  /** Comma-separated admin emails (secret, so no email is committed) */
+  ADMIN_EMAILS?: string; // secret
+  /**
+   * Role that /api/wta/* needs ("user" or "admin"); unset or empty: any
+   * session, as before
+   */
+  TRIP_REPORTS_ROLE?: string;
+  /** Allow-list (`user:<email>`) and refresh tokens (`refresh:<id>`) */
+  ACCOUNTS?: KVNamespace;
+
   /** Trip reports' trails (src/worker/wtaTrails.ts) */
   WTA?: KVNamespace;
 

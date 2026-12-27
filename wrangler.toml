@@ -2,7 +2,8 @@
 # Environments: staging (CI, every push to master) and prod (manual); see
 # docs/CLOUDFLARE-MIGRATION.md.
 # Secrets (not in this file), per env with `wrangler secret put <NAME> --env <env>`:
-#   VC_API_KEY, TURNSTILE_SECRET_KEY, SESSION_SIGNING_KEY
+#   VC_API_KEY, TURNSTILE_SECRET_KEY, SESSION_SIGNING_KEY, WSDOT_ACCESS_CODE,
+#   ADMIN_EMAILS (comma-separated; admins of Google sign-in, src/worker/accounts.ts)
 # For `wrangler dev`, put them in .dev.vars (git-ignored). Turnstile test keys:
 #   secret 1x0000000000000000000000000000000AA always passes
 #   (site key 1x00000000000000000000AA in the frontend)
@@ -27,11 +28,21 @@ AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
 # Turnstile test keys report hostname example.com
 TURNSTILE_HOSTNAMES = "localhost,example.com"
+# Google sign-in (src/worker/accounts.ts): the web app's OAuth client id
+# (public). Empty: /auth/google answers 503.
+GOOGLE_CLIENT_ID = ""
+# Role /api/wta/* needs: "user" (members and admins) or "" (any session)
+TRIP_REPORTS_ROLE = ""
 
 # Trip reports' trails (src/worker/wtaTrails.ts). No id: wrangler creates
 # the namespace on the first deploy of each environment and keeps it.
 [[kv_namespaces]]
 binding = "WTA"
+
+# Google sign-in: the allow-list (user:<email>) and refresh tokens
+# (refresh:<id>). Created on first deploy, like WTA.
+[[kv_namespaces]]
+binding = "ACCOUNTS"
 
 # Rate limits. Workers rate limits only support 10 s or 60 s periods.
 [[ratelimits]]
@@ -72,9 +83,14 @@ AUTH_MODE = "required"
 # 24 h: the web app keeps its session in localStorage, so the 10-15 s
 # Turnstile challenge runs about once a day instead of on every app launch
 SESSION_TTL_MINUTES = "1440"
+GOOGLE_CLIENT_ID = ""
+TRIP_REPORTS_ROLE = ""
 
 [[env.staging.kv_namespaces]]
 binding = "WTA"
+
+[[env.staging.kv_namespaces]]
+binding = "ACCOUNTS"
 
 [[env.staging.ratelimits]]
 name = "GLOBAL_RATE_LIMITER"
@@ -104,9 +120,14 @@ CACHE_VERSION = "v2"
 ALLOWED_ORIGINS = "https://weather.weekendwanderings.com,https://weather-react.onrender.com"
 AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
+GOOGLE_CLIENT_ID = ""
+TRIP_REPORTS_ROLE = ""
 
 [[env.prod.kv_namespaces]]
 binding = "WTA"
+
+[[env.prod.kv_namespaces]]
+binding = "ACCOUNTS"
 
 [[env.prod.ratelimits]]
 name = "GLOBAL_RATE_LIMITER"

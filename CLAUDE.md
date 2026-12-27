@@ -8,6 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **[CI/CD](docs/CI-CD.md)** - Workflows, staging/prod deploys, rollback
 - **[Cloudflare Migration](docs/CLOUDFLARE-MIGRATION.md)** - Milestone log, decisions, and the runbook (secrets, Turnstile, cache, rotation)
 - **[Dependabot](docs/DEPENDABOT.md)** - Automated dependency updates with auto-merge
+- **[Cloudflare zone as code](infra/cloudflare/README.md)** - Terraform: WAF rules, edge rate limit, Bot Fight Mode, Turnstile widgets
 
 ## Project Overview
 
@@ -22,12 +23,12 @@ M11; the history is in `docs/CLOUDFLARE-MIGRATION.md`.
 
 ## Environments
 
-|             | staging                                             | prod                                                            |
-| ----------- | --------------------------------------------------- | --------------------------------------------------------------- |
-| Worker      | `weather-cf-staging`                                | `weather-cf-prod`                                               |
-| URL         | `https://staging-weather-api.weekendwanderings.com` | `https://weather-api.weekendwanderings.com`                     |
+|             | staging                                             | prod                                                                |
+| ----------- | --------------------------------------------------- | ------------------------------------------------------------------- |
+| Worker      | `weather-cf-staging`                                | `weather-cf-prod`                                                   |
+| URL         | `https://staging-weather-api.weekendwanderings.com` | `https://weather-api.weekendwanderings.com`                         |
 | Deployed by | CI on every push to master (Worker files)           | Manual _Deploy Worker_ run (type `deploy`), GitHub env `production` |
-| Frontend    | `dev-weather-react.onrender.com`                    | `weather.weekendwanderings.com`                                 |
+| Frontend    | `dev-weather-react.onrender.com`                    | `weather.weekendwanderings.com`                                     |
 
 Both are defined in `wrangler.toml` (`[env.staging]`, `[env.prod]`). Vars are
 **not** inherited from the top level by environments, so set each var per env.
@@ -82,18 +83,38 @@ text (wrangler module rules) and parses it with `regionParser`.
 
 ## Routes
 
-| Route                                           | Auth                           | Notes                                                                           |
-| ----------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------- |
-| `GET /`, `GET /health`                          | public                         | Health returns `{status, runtime, environment}`                                 |
-| `POST /auth/session`                            | public, rate-limited (SESSION) | Body `{turnstileToken}` → `{token, expiresAt}`                                  |
-| `GET /geo`, `GET /geo/:regionId`                | session                        | Regions and locations                                                           |
-| `GET /forecasts/real`                           | session                        | All regions with daily + hourly data                                            |
-| `GET /forecasts/hourly/real`                    | session                        | Hourly data from the same cache                                                 |
-| `GET /forecasts/location/:locationName/real`    | session                        | One location                                                                    |
-| `GET /forecasts/point/real?lat=&lon=[&hours=0]` | session                        | Any coordinates (see below)                                                     |
-| `POST /forecasts/clear`                         | session                        | Clears this data center's cache entries                                         |
-| `GET /api/wta/reports`                          | session                        | WTA trip reports (cached 30 min), each with `trails` (see below)                |
-| `GET /passes`                                   | session                        | WSDOT mountain pass conditions (cached 10 min; 503 without `WSDOT_ACCESS_CODE`) |
+| Route                                           | Auth                            | Notes                                                                            |
+| ----------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------- |
+| `GET /`, `GET /health`                          | public                          | Health returns `{status, runtime, environment}`                                  |
+| `POST /auth/session`                            | public, rate-limited (SESSION)  | Body `{turnstileToken}` → `{token, expiresAt}`                                   |
+| `POST /auth/google`                             | public, rate-limited (SESSION)  | Body `{credential}` (Google ID token) → `{token, expiresAt, refreshToken, user}` |
+| `POST /auth/refresh`, `POST /auth/signout`      | public, rate-limited (SESSION)  | Body `{refreshToken}`; refresh → new session with the role read again            |
+| `GET/PUT/DELETE /admin/users[/:email]`          | session, admin                  | The allow-list of members (see Accounts)                                         |
+| `GET /geo`, `GET /geo/:regionId`                | session                         | Regions and locations                                                            |
+| `GET /forecasts/real`                           | session                         | All regions with daily + hourly data                                             |
+| `GET /forecasts/hourly/real`                    | session                         | Hourly data from the same cache                                                  |
+| `GET /forecasts/location/:locationName/real`    | session                         | One location                                                                     |
+| `GET /forecasts/point/real?lat=&lon=[&hours=0]` | session                         | Any coordinates (see below)                                                      |
+| `POST /forecasts/clear`                         | session, admin                  | Clears this data center's cache entries                                          |
+| `GET /api/wta/reports`                          | session (+ `TRIP_REPORTS_ROLE`) | WTA trip reports (cached 30 min), each with `trails` (see below)                 |
+| `GET /passes`                                   | session                         | WSDOT mountain pass conditions (cached 10 min; 503 without `WSDOT_ACCESS_CODE`)  |
+
+### Accounts: Google sign-in and roles (`src/worker/accounts.ts`)
+
+The web app's "Sign in with Google" gives it an ID token; `POST
+/auth/google` checks it (RS256 against Google's JWKS, kept per isolate as
+long as Google's Cache-Control says; `aud` = `GOOGLE_CLIENT_ID`, issuer,
+expiry, verified email) and issues the usual session token with `email` and
+`role` added: `admin` (in the `ADMIN_EMAILS` secret), `user` (allow-listed:
+KV `ACCOUNTS` `user:<email>`, metadata `{addedBy, addedAt}`) or `none`.
+Turnstile sessions have neither and count as anonymous. A refresh token
+(`refresh:<43 chars>` → email, 90 days, started again on use after 30)
+gets a new session from `POST /auth/refresh` without Google; the role is
+read again then, so removing a member takes effect within
+`SESSION_TTL_MINUTES`. `requireRole` (middleware.ts) guards `/admin/*`,
+`POST /forecasts/clear` and, when the `TRIP_REPORTS_ROLE` var is set
+(`"user"`), `/api/wta/*`. No email is committed: admins are a secret,
+members are in KV and managed from the app.
 
 ### Pass conditions (`/passes`)
 

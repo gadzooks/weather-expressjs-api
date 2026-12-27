@@ -438,7 +438,15 @@ describe('POST /forecasts/clear', () => {
     const fetchSpy = mockVisualCrossing();
     await request('/forecasts/location/seattle/real');
 
-    const res = await request('/forecasts/clear', { method: 'POST' });
+    // Admins only (accounts.spec.ts checks the 403)
+    const { token } = await issueSession(env as Env, Date.now(), {
+      email: 'admin@example.com',
+      role: 'admin'
+    });
+    const res = await request('/forecasts/clear', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` }
+    });
     const body = (await res.json()) as { stats: { keysCleared: number } };
     expect(body.stats.keysCleared).toBe(1);
 

@@ -5,7 +5,11 @@
 // POSTs the token to /auth/session. We verify it with Cloudflare, then issue a
 // short-lived session token signed with HMAC-SHA256:
 //
-//   base64url(JSON {sid, exp}) + "." + base64url(HMAC(payload))
+//   base64url(JSON {sid, exp[, email, role]}) + "." + base64url(HMAC(payload))
+//
+// A session from Google sign-in (routes/session.ts, accounts.ts) also
+// carries the person's email and role; a Turnstile session has neither and
+// counts as anonymous.
 //
 // The client sends it as `Authorization: Bearer <token>`. Nothing is stored
 // server side: any Worker instance can verify a token with the signing key.
@@ -17,16 +21,29 @@ export const TURNSTILE_VERIFY_URL =
   'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const DEFAULT_TTL_MINUTES = 60;
 
+/** admin > user > none (signed in, not on the allow-list) */
+export type Role = 'admin' | 'user' | 'none';
+export const ROLES: readonly Role[] = ['admin', 'user', 'none'];
+
 export interface Session {
   /** Random session id; also the per-session rate-limit key */
   sid: string;
   /** Expiry, seconds since the epoch */
   exp: number;
+  /** Signed in with Google: the verified, lower-cased email */
+  email?: string;
+  role?: Role;
+}
+
+/** The signed-in person a session is issued for */
+export interface SessionUser {
+  email: string;
+  role: Role;
 }
 
 const encoder = new TextEncoder();
 
-function toBase64Url(bytes: Uint8Array): string {
+export function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);
   return btoa(binary)
@@ -35,7 +52,7 @@ function toBase64Url(bytes: Uint8Array): string {
     .replace(/=+$/, '');
 }
 
-function fromBase64Url(value: string): Uint8Array {
+export function fromBase64Url(value: string): Uint8Array {
   const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
   const binary = atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
   return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
@@ -66,11 +83,13 @@ export function sessionTtlSeconds(env: Env): number {
 /** Creates a signed session token. `now` is in milliseconds (for tests). */
 export async function issueSession(
   env: Env,
-  now: number = Date.now()
+  now: number = Date.now(),
+  user?: SessionUser
 ): Promise<{ token: string; session: Session }> {
   const session: Session = {
     sid: crypto.randomUUID(),
-    exp: Math.floor(now / 1000) + sessionTtlSeconds(env)
+    exp: Math.floor(now / 1000) + sessionTtlSeconds(env),
+    ...(user ? { email: user.email, role: user.role } : {})
   };
   const payload = toBase64Url(encoder.encode(JSON.stringify(session)));
   const key = await signingKey(requireSigningSecret(env));
@@ -111,6 +130,12 @@ export async function verifySession(
       new TextDecoder().decode(fromBase64Url(payload))
     ) as Session;
     if (typeof session.sid !== 'string' || typeof session.exp !== 'number') {
+      return null;
+    }
+    if (
+      (session.email !== undefined && typeof session.email !== 'string') ||
+      (session.role !== undefined && !ROLES.includes(session.role))
+    ) {
       return null;
     }
     return session.exp > now / 1000 ? session : null;

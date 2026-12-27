@@ -25,7 +25,10 @@ export default defineConfig({
           WSDOT_ACCESS_CODE: 'test-wsdot-code',
           // Turnstile's always-pass test secret; siteverify is mocked anyway
           TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
-          SESSION_SIGNING_KEY: 'test-signing-key'
+          SESSION_SIGNING_KEY: 'test-signing-key',
+          // Google sign-in (accounts.spec.ts signs its own ID tokens)
+          GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com',
+          ADMIN_EMAILS: 'Admin@Example.com, second-admin@example.com'
         }
       }
     })

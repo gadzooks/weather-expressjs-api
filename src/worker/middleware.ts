@@ -4,7 +4,8 @@ import { Context, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { Env } from './env';
 import { parseOriginList } from '../config/originList';
-import { bearerToken, Session, verifySession } from './auth';
+import { bearerToken, Role, Session, verifySession } from './auth';
+import { hasRole } from './accounts';
 
 export type AppEnv = { Bindings: Env; Variables: { session?: Session } };
 type Middleware = MiddlewareHandler<AppEnv>;
@@ -18,7 +19,7 @@ export const corsMiddleware: Middleware = (c, next) =>
     origin: (origin) =>
       parseOriginList(c.env.ALLOWED_ORIGINS).includes(origin) ? origin : null,
     credentials: true,
-    allowMethods: ['GET', 'POST'],
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
     allowHeaders: [
       'Content-Type',
       'Authorization',
@@ -88,3 +89,30 @@ export const requireSession: Middleware = async (c, next) => {
   c.set('session', session);
   await next();
 };
+
+/**
+ * Requires a session whose role reaches `needed` (admin > user), after
+ * requireSession. `needed` may be a function of the env, for a role set in
+ * wrangler.toml; it returning undefined or "" lets every session through.
+ */
+export function requireRole(
+  needed: Role | ((env: Env) => string | undefined)
+): Middleware {
+  return async (c, next) => {
+    const role = typeof needed === 'function' ? needed(c.env) : needed;
+    if (!role || c.env.AUTH_MODE !== 'required') return next();
+    if (!hasRole(c.get('session')?.role, role as Role)) {
+      return c.json(
+        {
+          error: 'forbidden',
+          message:
+            role === 'admin'
+              ? 'Only an admin can do this'
+              : 'Sign in with an account that has access'
+        },
+        403
+      );
+    }
+    await next();
+  };
+}
