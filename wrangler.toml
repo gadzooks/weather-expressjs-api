@@ -29,8 +29,9 @@ SESSION_TTL_MINUTES = "60"
 # Turnstile test keys report hostname example.com
 TURNSTILE_HOSTNAMES = "localhost,example.com"
 # Google sign-in (src/worker/accounts.ts): the web app's OAuth client id
-# (public). Empty: /auth/google answers 503.
-GOOGLE_CLIENT_ID = ""
+# (public; Google Cloud project weekend-wanderings-weather). Empty:
+# /auth/google answers 503.
+GOOGLE_CLIENT_ID = "652132960856-lojjj7hkbhdaus2d04u8f6duq41a0s2s.apps.googleusercontent.com"
 # Role /api/wta/* needs: "user" (members and admins) or "" (any session)
 TRIP_REPORTS_ROLE = ""
 
@@ -83,7 +84,7 @@ AUTH_MODE = "required"
 # 24 h: the web app keeps its session in localStorage, so the 10-15 s
 # Turnstile challenge runs about once a day instead of on every app launch
 SESSION_TTL_MINUTES = "1440"
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "652132960856-lojjj7hkbhdaus2d04u8f6duq41a0s2s.apps.googleusercontent.com"
 TRIP_REPORTS_ROLE = ""
 
 [[env.staging.kv_namespaces]]
@@ -120,7 +121,7 @@ CACHE_VERSION = "v2"
 ALLOWED_ORIGINS = "https://weather.weekendwanderings.com,https://weather-react.onrender.com"
 AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "652132960856-lojjj7hkbhdaus2d04u8f6duq41a0s2s.apps.googleusercontent.com"
 TRIP_REPORTS_ROLE = ""
 
 [[env.prod.kv_namespaces]]
