@@ -122,7 +122,7 @@ ALLOWED_ORIGINS = "https://weather.weekendwanderings.com,https://weather-react.o
 AUTH_MODE = "required"
 SESSION_TTL_MINUTES = "60"
 GOOGLE_CLIENT_ID = "652132960856-lojjj7hkbhdaus2d04u8f6duq41a0s2s.apps.googleusercontent.com"
-TRIP_REPORTS_ROLE = ""
+TRIP_REPORTS_ROLE = "user"
 
 [[env.prod.kv_namespaces]]
 binding = "WTA"
