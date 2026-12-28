@@ -85,7 +85,7 @@ AUTH_MODE = "required"
 # Turnstile challenge runs about once a day instead of on every app launch
 SESSION_TTL_MINUTES = "1440"
 GOOGLE_CLIENT_ID = "652132960856-lojjj7hkbhdaus2d04u8f6duq41a0s2s.apps.googleusercontent.com"
-TRIP_REPORTS_ROLE = ""
+TRIP_REPORTS_ROLE = "user"
 
 [[env.staging.kv_namespaces]]
 binding = "WTA"
