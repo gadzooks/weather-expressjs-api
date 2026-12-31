@@ -1,5 +1,16 @@
 name: Dependabot Auto-Merge
 
+# Approves Dependabot's minor and patch updates and turns on auto-merge, so
+# GitHub squash-merges them once the required checks (test, security) pass.
+# Major updates (npm majors are ignored in dependabot.yml, so in practice
+# GitHub Actions majors) get a comment and wait for a person.
+#
+# Runs started by Dependabot can't read Actions secrets, only Dependabot
+# secrets. With PAT_TOKEN set as a Dependabot secret the merge is made with it,
+# so the push to master starts CI and the staging deploy. Without it the merge
+# is made with GITHUB_TOKEN, which starts no workflows: the update reaches
+# staging with the next push to master. See docs/DEPENDABOT.md.
+
 on:
   pull_request:
     types:
@@ -10,79 +21,40 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: read
 
 jobs:
-  auto-approve:
-    runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
-
-    steps:
-      - name: Approve Dependabot PR
-        run: gh pr review --approve "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          # Use PAT_TOKEN if available (required for PRs that modify workflows)
-          # Falls back to GITHUB_TOKEN for regular dependency updates
-          GH_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
-
   auto-merge:
     runs-on: ubuntu-latest
     if: github.actor == 'dependabot[bot]'
-    needs: auto-approve
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - name: Read the update's metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check if PR is ready to merge
-        id: check
+      - name: Approve and enable auto-merge (minor and patch)
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
         run: |
-          # Wait for required checks to complete
-          echo "Waiting for required CI checks to pass..."
-
-          # This step will be triggered after CI completes
-          # GitHub branch protection will prevent merge if checks fail
-          echo "ready=true" >> $GITHUB_OUTPUT
-
-      - name: Enable auto-merge
-        if: steps.check.outputs.ready == 'true'
-        run: |
+          gh pr review --approve "$PR_URL"
           gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          # Use PAT_TOKEN if available (required for PRs that modify workflows)
-          # Falls back to GITHUB_TOKEN for regular dependency updates
           GH_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
-        continue-on-error: true
 
-      - name: Comment on PR
-        if: steps.check.outputs.ready == 'true'
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
-          script: |
-            const hasPAT = '${{ secrets.PAT_TOKEN }}' !== '';
-            const files = await github.rest.pulls.listFiles({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number,
-            });
-            const touchesWorkflows = files.data.some(f => f.filename.startsWith('.github/workflows/'));
-
-            let message = '🤖 **Auto-merge enabled** - This PR will merge automatically when all required checks pass.\n\n';
-            message += '**Next steps:**\n';
-            message += '1. ✅ CI tests must pass\n';
-            message += '2. 🔀 PR will auto-merge to master\n';
-            message += '3. 🚀 The Worker deploys to staging automatically (if Worker files changed)\n';
-
-            if (touchesWorkflows && !hasPAT) {
-              message += '\n⚠️ **Note:** This PR modifies workflow files. Auto-merge requires a PAT_TOKEN secret to be configured. See [DEPENDABOT.md](docs/DEPENDABOT.md#github-actions-updates) for setup instructions, or merge manually after checks pass.';
-            }
-
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: message
-            });
+      - name: Ask for a review (major)
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-major' &&
+          github.event.action == 'opened'
+        run: |
+          body="This is a **major** update ($DEPS: $PREV → $NEW), so it"
+          body+=" won't merge on its own. Check the changelog for breaking"
+          body+=" changes, then merge it by hand once the checks pass."
+          gh pr comment "$PR_URL" --body "$body"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          DEPS: ${{ steps.meta.outputs.dependency-names }}
+          PREV: ${{ steps.meta.outputs.previous-version }}
+          NEW: ${{ steps.meta.outputs.new-version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

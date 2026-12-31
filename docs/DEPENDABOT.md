@@ -41,7 +41,7 @@ This document explains how Dependabot automatically handles dependency updates f
                        ▼
               ┌──────────────────┐
               │  Deploy staging  │ ← deploy-worker.yml
-              │  (Automatic)     │
+              │  (needs PAT *)   │
               └────────┬─────────┘
                        │
                        ▼
@@ -53,26 +53,32 @@ This document explains how Dependabot automatically handles dependency updates f
 
 ## What Gets Auto-Merged
 
+\* A merge made with `GITHUB_TOKEN` starts no workflows, so without a
+`PAT_TOKEN` **Dependabot secret** the update reaches staging only with the next
+push to master that touches Worker files (see section 3 below).
+
 **✅ Automatically merged (no human intervention):**
 
 - Minor version updates (e.g., `1.2.0` → `1.3.0`)
 - Patch updates (e.g., `1.2.0` → `1.2.1`)
-- GitHub Actions version updates (requires `PAT_TOKEN` secret - see setup below)
-- All updates are grouped together to reduce PR noise
+- GitHub Actions minor and patch updates
+- npm updates are grouped together to reduce PR noise
 
 **❌ Requires manual review:**
 
 - Major version updates (e.g., `1.x.x` → `2.0.0`)
-  - These may contain breaking changes
-  - Dependabot will create the PR but it won't auto-merge
-  - You must review and merge manually
+  - npm majors are ignored in `dependabot.yml`, so no PR is opened
+  - GitHub Actions majors get a PR and a comment asking for review; the
+    workflow reads the update type with `dependabot/fetch-metadata`
+  - Review the changelog and merge manually once checks pass. For
+    `hashicorp/setup-terraform`, also run the _Cloudflare infra_ workflow
+    by hand: its plan can't reach secrets on Dependabot PRs.
 
-**⚠️ Special Case: GitHub Actions Updates**
+**Branch must be up to date**
 
-- GitHub Actions updates modify workflow files (`.github/workflows/`)
-- GitHub's `GITHUB_TOKEN` cannot merge PRs that modify workflows (security restriction)
-- **Solution:** Set up a `PAT_TOKEN` secret (instructions below)
-- **Without PAT:** npm packages auto-merge, but GitHub Actions updates require manual merge
+The master ruleset requires PR branches to be up to date, and Dependabot only
+rebases on conflicts. A push to master while a Dependabot PR is open leaves it
+waiting: comment `@dependabot rebase`, or use _Update branch_ on the PR.
 
 ## Configuration Files
 
@@ -91,9 +97,9 @@ Configures Dependabot behavior:
 Handles automatic approval and merging:
 
 - **Triggers:** On Dependabot PR creation/update
-- **Auto-approve:** Immediately approves the PR
-- **Auto-merge:** Enables auto-merge (squash commit)
-- **Comments:** Adds status comment explaining next steps
+- **Update type:** Read with `dependabot/fetch-metadata`
+- **Minor/patch:** Approves the PR and enables auto-merge (squash commit)
+- **Major:** Comments asking for a manual review
 
 ## GitHub Settings Required
 
@@ -128,9 +134,14 @@ Ensure branch protection is enabled for `master`:
 
 Without these permissions, the auto-approve and auto-merge steps will fail.
 
-### 3. Personal Access Token (PAT) for GitHub Actions Updates
+### 3. Personal Access Token (PAT) as a Dependabot secret
 
-**Why needed:** GitHub's `GITHUB_TOKEN` cannot merge PRs that modify workflow files (security restriction). Dependabot updates to GitHub Actions require a PAT.
+**Why needed:** A merge made with `GITHUB_TOKEN` starts no other workflows, so
+the push to master neither runs CI nor deploys to staging. A merge made with a
+PAT counts as yours and does both.
+
+Workflow runs started by Dependabot can read **Dependabot secrets only**, not
+Actions secrets, so the PAT must be stored as a Dependabot secret.
 
 **Create a PAT:**
 
@@ -144,17 +155,21 @@ Without these permissions, the auto-approve and auto-merge steps will fail.
 6. Click **Generate token**
 7. Copy the token (you won't see it again!)
 
-**Add PAT to repository:**
+**Add the PAT as a Dependabot secret:**
 
-1. Go to repository **Settings → Secrets and variables → Actions**
-2. Click **New repository secret**
-3. Name: `PAT_TOKEN`
-4. Value: Paste the token you copied
-5. Click **Add secret**
+```bash
+gh secret set PAT_TOKEN --app dependabot   # paste the token when asked
+```
 
-**Result:** Dependabot can now auto-merge ALL updates, including GitHub Actions.
+Or: repository **Settings → Secrets and variables → Dependabot → New
+repository secret**, name `PAT_TOKEN`.
 
-**Without PAT:** npm package updates will auto-merge, but GitHub Actions updates will require manual merge (workflow will leave a comment explaining this).
+**Result:** Dependabot merges are attributed to you, so CI runs on master and
+the Worker deploys to staging.
+
+**Without it:** minor and patch updates still auto-merge, with `GITHUB_TOKEN`,
+but they reach staging only with the next push to master that touches Worker
+files.
 
 ### 3. Enable Dependabot Alerts (Optional)
 
@@ -174,11 +189,11 @@ Enable:
 - Creates PR with detailed changelog
 - Adds `dependencies` label
 
-### 2. Auto-Approve Workflow Runs
+### 2. Auto-Merge Workflow Runs
 
 - Detects PR is from `dependabot[bot]`
-- Automatically approves the PR using GitHub token
-- Leaves comment explaining next steps
+- Minor/patch: approves the PR and enables auto-merge
+- Major: leaves a comment asking for a manual review
 
 ### 3. CI Workflow Runs
 
@@ -195,7 +210,7 @@ Enable:
 
 ### 5. Staging Deployment Triggers
 
-- Automatically runs on merge to master when Worker files change (`package.json` and `yarn.lock` included)
+- Runs on merge to master when Worker files change (`package.json` and `yarn.lock` included), if the merge was made with `PAT_TOKEN`
 - Uses `deploy-worker.yml`
 - No manual intervention needed
 
